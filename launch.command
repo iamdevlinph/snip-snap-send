@@ -16,7 +16,7 @@ cd "$(dirname "$0")"
 source Support/build.sh
 require_mac_tools
 version="$(snip_snap_send_version)"
-echo "Building Snip Snap Send $version…"
+echo "Building Snip Snap Send ${version}..."
 
 # Stage and verify a complete bundle before replacing a previous local build.
 mkdir -p dist
