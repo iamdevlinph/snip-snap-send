@@ -1,6 +1,6 @@
 {
-  "version": "0.2.2",
-  "commit": "0be2ea03ba57114fe9f054b9894f95dd47471526",
+  "version": "0.2.3",
+  "commit": "423e1326c4bc9c2a7c7503be27f53b469adef548",
   "shortcuts": {
     "copyColor": "⌘C",
     "global": [
