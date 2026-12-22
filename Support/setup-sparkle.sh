@@ -7,8 +7,8 @@ repo=iamdevlinph/snip-snap-send
 account=ph.devlin.SnipSnapSend
 [[ $(uname -s) == Darwin ]] || { echo "Run on a Mac with a login Keychain." >&2; exit 1; }
 [[ $(gh api user --jq .login) == iamdevlinph ]] || { echo "Sign in to GitHub CLI as the project owner." >&2; exit 1; }
-existing=$(gh variable list --repo "$repo" --limit 1000 --json name,value --jq '.[] | select(.name == "SPARKLE_PUBLIC_KEY") | .value')
-names=$(gh secret list --repo "$repo" --limit 1000 --json name --jq '.[].name')
+existing=$(gh variable list --repo "$repo" --json name,value --jq '.[] | select(.name == "SPARKLE_PUBLIC_KEY") | .value')
+names=$(gh secret list --repo "$repo" --json name --jq '.[].name')
 if grep -Fxq SPARKLE_PRIVATE_KEY <<< "$names"; then
     [[ -n "$existing" ]] || { echo "Existing secret has no public key. Check repository settings." >&2; exit 1; }
     echo "Sparkle is already configured. No keys changed."
