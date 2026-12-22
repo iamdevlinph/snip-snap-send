@@ -139,9 +139,10 @@ extension FrozenTests {
             let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
             let bitmap = try XCTUnwrap(CGContext(data: nil, width: 200, height: 200, bitsPerComponent: 8,
                 bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-            bitmap.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+            // The component-based setFillColor overload implicitly uses device RGB.
+            bitmap.setFillColor(try XCTUnwrap(CGColor(colorSpace: space, components: [1, 0, 0, 1])))
             bitmap.fill(CGRect(x: 0, y: 0, width: 200, height: 200))
-            bitmap.setFillColor(red: 0, green: 1, blue: 0, alpha: 1)
+            bitmap.setFillColor(try XCTUnwrap(CGColor(colorSpace: space, components: [0, 1, 0, 1])))
             bitmap.fill(CGRect(x: 101, y: 0, width: 1, height: 200))
             let image = try XCTUnwrap(bitmap.makeImage())
             let point = CGPoint(x: 50, y: 50)

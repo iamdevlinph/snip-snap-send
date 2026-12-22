@@ -610,10 +610,20 @@ final class FrozenView: NSView {
     }
 
     private func color(at point: CGPoint) -> (swatch: NSColor, hex: String, rgb: String)? {
+        // Convert the source profile directly to byte-ordered sRGB. The preview
+        // and pasteboard must agree even when the current display uses P3.
         guard let pixel = image.cropping(to: geometry.pixel(at: point)),
-              let rgb = NSBitmapImageRep(cgImage: pixel).colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB) else { return nil }
-        func byte(_ value: CGFloat) -> Int { Int((min(1, max(0, value)) * 255).rounded()) }
-        let r = byte(rgb.redComponent), g = byte(rgb.greenComponent), b = byte(rgb.blueComponent)
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let bitmap = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                     space: space, bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue |
+                                        CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        bitmap.setBlendMode(.copy)
+        bitmap.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        guard let data = bitmap.data else { return nil }
+        let bytes = data.assumingMemoryBound(to: UInt8.self)
+        let r = Int(bytes[0]), g = Int(bytes[1]), b = Int(bytes[2])
+        withExtendedLifetime(bitmap) {}
+        let rgb = NSColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
         return (rgb, String(format: "#%02X%02X%02X", r, g, b), "\(r), \(g), \(b)")
     }
 
