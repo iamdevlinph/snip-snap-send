@@ -18,7 +18,11 @@ The app uses an ad hoc signature and has no Apple notarization. If macOS cannot 
 
 ## Capture from any app
 
-Use the menu bar icon or a global shortcut. On standard macOS desktops, each screenshot brings the existing editor to your current desktop with a fresh tab active. Cancelling a selection or picking a color leaves the editor on its original desktop. The red close button hides the editor and keeps your tabs and shortcuts available. Reopen the editor from the menu bar. Save any work you want to keep before quitting.
+Use the menu bar icon or a global shortcut. By default, a screenshot opens in a new tab on the current desktop. If you closed the editor or left it on another desktop, the app moves your tabs and edits into a fresh window before requesting focus. If macOS keeps that window on a different Space, the menu bar confirms the capture and the app skips the focus request. Cancelling a selection or picking a color leaves the editor on its original desktop.
+
+For a series of screenshots, turn on **Settings → Keep working after capture**. Each capture adds a tab without bringing the editor forward or moving it between desktops. A checkmark and the capture name appear briefly in the menu bar. Choose **Show Editor** from the menu bar when you’re ready to review or combine the images. **Copy after capture** works independently. Both settings are off by default.
+
+The red close button hides the editor and keeps your tabs and shortcuts available. Save any work you want to keep before quitting.
 
 The defaults use **⌃ Control + ⌥ Option + ⌘ Command** and one letter.
 
@@ -38,7 +42,7 @@ In **Pick Color**, the magnifier switches corners to stay out of your way. The a
 
 Press **Esc** to cancel a selection. A region stays on the display where the drag began. If the display layout changes or the previous window closes, choose a fresh capture target.
 
-- **Settings** (⌘,) — Click a binding to record a replacement, press Esc to cancel or use × to clear it. A warning marks an unavailable key. Choose another combination or retry after the other app releases it. The nine capture shortcuts work globally. **Copy Color** applies only inside the picker and accepts a single key such as Space or C. Clearing it keeps click and Return available. **Reset Shortcuts** restores all ten shortcuts and keeps your clipboard preference. You can also edit the fixed region’s width and height here.
+- **Settings** (⌘,) — Click a binding to record a replacement, press Esc to cancel or use × to clear it. A warning marks an unavailable key. Choose another combination or retry after the other app releases it. The nine capture shortcuts work globally. **Copy Color** applies only inside the picker and accepts a single key such as Space or C. Clearing it keeps click and Return available. **Reset Shortcuts** restores all ten shortcuts and keeps both capture preferences. You can also edit the fixed region’s width and height here.
 - **Delay** — Set 0–30 seconds to give yourself time to open a menu or arrange a window. By default, the delay resets to zero after a successful screenshot. Turn off the reset option to reuse the delay.
 - **Pointer** — Screenshots exclude the pointer by default. Enable it to show where you clicked. Pick Color always samples the image beneath the pointer.
 
@@ -76,7 +80,7 @@ These examples use the built-in sample trip through Cebu, Bohol and Siquijor.
 | --- | --- |
 | ![Combine sheet](https://raw.githubusercontent.com/iamdevlinph/snip-snap-send/screenshots/Combine.png) | ![New combined image](https://raw.githubusercontent.com/iamdevlinph/snip-snap-send/screenshots/Result.png) |
 
-<img src="https://raw.githubusercontent.com/iamdevlinph/snip-snap-send/screenshots/Hotkeys.png" width="516" alt="Settings with Copy after capture, global shortcuts, Copy Color and fixed region dimensions">
+<img src="https://raw.githubusercontent.com/iamdevlinph/snip-snap-send/screenshots/Hotkeys.png" width="516" alt="Settings with Copy after capture, Keep working after capture, global shortcuts, Copy Color and fixed region dimensions">
 
 ## Updates
 

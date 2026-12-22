@@ -38,6 +38,9 @@ final class Workspace: ObservableObject {
     @Published var autoCopy: Bool {
         didSet { defaults.set(autoCopy, forKey: "copyOnCapture") }
     }
+    @Published var keepWorkingAfterCapture: Bool {
+        didSet { defaults.set(keepWorkingAfterCapture, forKey: "keepWorkingAfterCapture") }
+    }
     weak var editor: EditorWindowController?
     private var window: NSWindow? { editor?.window }
     @Published var options: CaptureOptions {
@@ -47,13 +50,14 @@ final class Workspace: ObservableObject {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         autoCopy = defaults.bool(forKey: "copyOnCapture")
+        keepWorkingAfterCapture = defaults.bool(forKey: "keepWorkingAfterCapture")
         options = CaptureOptions(defaults: defaults)
     }
 
     var showSettings: (() -> Void)?
     var onCaptureStart: (() -> Void)?
     var onCountdown: ((Int?) -> Void)?
-    var onColorCopied: ((String) -> Void)?
+    var onStatusMessage: ((String) -> Void)?
     private(set) var countdown: Int? {
         didSet { onCountdown?(countdown) }
     }
@@ -130,14 +134,9 @@ final class Workspace: ObservableObject {
 
     func capture(_ mode: FrozenCapture.Mode) {
         guard !busy, mode != .repeatLast || canRepeat else { return }
-        let startedElsewhere = window?.isOnActiveSpace == false
-        // Don't hide and restore an editor on another desktop for a cancelled
-        // selection or a color pick. Only a completed screenshot should move it.
-        let hidEditor = window?.isOnActiveSpace == true && window?.isVisible == true
-            && window?.isMiniaturized == false && !NSApp.isHidden
         capturing = true
+        let hidEditor = editor?.hideForCapture() == true
         onCaptureStart?()
-        if hidEditor { window?.orderOut(nil) }
 
         // Return to the original app after cancelling or picking a color. A
         // screenshot always opens its new tab, even with the editor hidden.
@@ -149,11 +148,8 @@ final class Workspace: ObservableObject {
             self.capturing = false
             switch outcome {
             case .screenshot(let image, let timestamp):
-                self.serial += 1
-                self.add(CaptureTab(image, title: "Capture \(self.serial)", timestamp: timestamp))
-                self.editor?.prepareForScreenshot(fromAnotherSpace: startedElsewhere || self.window?.isOnActiveSpace == false)
-                self.showEditor()
-                if self.autoCopy { self.copyImage() }
+                self.receiveScreenshot(image, at: timestamp, wasVisibleHere: hidEditor,
+                                       pasteboard: .general)
             case .failure(let message):
                 self.showEditor()
                 self.alert("Screen capture unavailable", message)
@@ -167,7 +163,7 @@ final class Workspace: ObservableObject {
                     NSPasteboard.general.clearContents()
                     if NSPasteboard.general.setString(hex, forType: .string) {
                         self.report("Copied \(hex)")
-                        self.onColorCopied?(hex)
+                        self.onStatusMessage?("✓ \(hex)")
                     } else {
                         self.showEditor()
                         self.alert("Couldn’t copy the color", "The selected color is \(hex).")
@@ -192,6 +188,16 @@ final class Workspace: ObservableObject {
                 self.camera.start(mode, completion: finish)
             } catch { finish(.cancelled) }
         }
+    }
+
+    func receiveScreenshot(_ image: CGImage, at timestamp: Date, wasVisibleHere: Bool,
+                           pasteboard: NSPasteboard) {
+        serial += 1
+        let tab = CaptureTab(image, title: "Capture \(serial)", timestamp: timestamp)
+        add(tab)
+        let presented = !keepWorkingAfterCapture && editor?.presentScreenshot(wasVisibleHere: wasVisibleHere) == true
+        if autoCopy, !copyImage(to: pasteboard, inBackground: !presented) { return }
+        if !presented { onStatusMessage?("✓ \(tab.title)") }
     }
 
     func combine() {
@@ -244,18 +250,29 @@ final class Workspace: ObservableObject {
     }
 
     func copyImage() {
-        guard let tab = active else { return }
+        _ = copyImage(to: .general, inBackground: false)
+    }
+
+    private func copyImage(to pasteboard: NSPasteboard, inBackground: Bool) -> Bool {
+        guard let tab = active else { return false }
+        func failed(_ reason: String) -> Bool {
+            if inBackground {
+                onStatusMessage?("Captured · Copy failed")
+            } else {
+                alert("Couldn’t copy this tab", reason)
+            }
+            return false
+        }
         do {
             let bytes = try ImageFiles.png(tab.rendered)
-            let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
             guard pasteboard.setData(bytes, forType: .png) else {
-                alert("Couldn’t copy this tab", "The system clipboard is unavailable.")
-                return
+                return failed("The system clipboard is unavailable.")
             }
             report("Copied \(tab.title) as PNG")
+            return true
         } catch {
-            alert("Couldn’t copy this tab", error.localizedDescription)
+            return failed(error.localizedDescription)
         }
     }
 

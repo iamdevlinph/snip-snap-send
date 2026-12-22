@@ -21,7 +21,7 @@ struct CaptureDimensions: Equatable {
 
 @MainActor
 struct CaptureSettingsView: View {
-    static let contentSize = CGSize(width: 516, height: 628)
+    static let contentSize = CGSize(width: 516, height: 674)
     @ObservedObject var hotKeys: CaptureHotKeys
     @ObservedObject var workspace: Workspace
     @State private var width: String
@@ -49,6 +49,17 @@ struct CaptureSettingsView: View {
                 Toggle("Copy after capture", isOn: $workspace.autoCopy)
                     .labelsHidden().toggleStyle(.switch)
                     .accessibilityHint("Copies new screenshots to the clipboard.")
+            }
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Keep working after capture").font(.headline)
+                    Text("Add screenshots to new tabs without bringing the editor forward.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Toggle("Keep working after capture", isOn: $workspace.keepWorkingAfterCapture)
+                    .labelsHidden().toggleStyle(.switch)
+                    .accessibilityHint("Open Show Editor from the menu bar to see your captures.")
             }
             Divider().padding(.vertical, 3)
             HStack {

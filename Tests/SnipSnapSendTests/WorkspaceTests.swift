@@ -26,11 +26,15 @@ final class WorkspaceTests: XCTestCase {
             original.setContentSize(NSSize(width: 920, height: 560))
             let frame = original.frame
 
-            editor.prepareForScreenshot(fromAnotherSpace: false)
+            original.orderFrontRegardless()
+            let hidEditor = editor.hideForCapture()
+            XCTAssertTrue(hidEditor)
+            XCTAssertFalse(original.isVisible)
+            editor.prepareForScreenshot(wasVisibleHere: hidEditor)
             XCTAssertTrue(editor.window === original)
             let next = CaptureTab(image, title: "New screenshot")
             workspace.add(next)
-            editor.prepareForScreenshot(fromAnotherSpace: true)
+            editor.prepareForScreenshot(wasVisibleHere: false)
 
             XCTAssertFalse(editor.window === original)
             XCTAssertNil(original.delegate)
@@ -49,6 +53,50 @@ final class WorkspaceTests: XCTestCase {
         }
     }
 
+    func testScreenshotAfterClosingEditorReopensInFreshWindowWithPreviousEdits() async throws {
+        try await MainActor.run {
+            _ = NSApplication.shared
+            let suite = "SnipSnapSend.ClosedEditor.\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let workspace = Workspace(defaults: defaults)
+            let image = try Self.image()
+            var first = CaptureTab(image, title: "First")
+            try first.apply(Mark(tool: .crop, start: .zero, end: CGPoint(x: 75, y: 50),
+                                 ink: .gold, width: 4))
+            workspace.add(first)
+            let host = NSHostingView(rootView: WorkspaceView(workspace: workspace))
+            host.sizingOptions = []
+            let editor = EditorWindowController(content: host)
+            workspace.editor = editor
+            defer { editor.window.close() }
+            let original = editor.window
+            let delegate = TestWindowDelegate()
+            original.delegate = delegate
+            original.orderFrontRegardless()
+            XCTAssertTrue(original.isVisible)
+            original.orderOut(nil) // Closing the editor preserves the workspace.
+            let hidEditor = editor.hideForCapture()
+            XCTAssertFalse(hidEditor)
+            let pasteboard = NSPasteboard.withUniqueName()
+            defer { pasteboard.releaseGlobally() }
+            workspace.receiveScreenshot(image, at: Date(), wasVisibleHere: hidEditor, pasteboard: pasteboard)
+            XCTAssertFalse(editor.window === original)
+            XCTAssertFalse(original.isVisible)
+            XCTAssertTrue(editor.window.isVisible)
+            XCTAssertTrue(editor.window.isOnActiveSpace)
+            XCTAssertTrue(editor.window.collectionBehavior.contains(.moveToActiveSpace))
+            XCTAssertTrue(editor.window.contentView === host)
+            XCTAssertTrue(editor.window.delegate === delegate)
+            XCTAssertEqual(workspace.tabs.count, 2)
+            XCTAssertEqual(workspace.active?.title, "Capture 1")
+            workspace.activate(first.id)
+            XCTAssertEqual(workspace.active?.rendered.width, 75)
+            workspace.undo()
+            XCTAssertEqual(workspace.active?.rendered.width, 160)
+        }
+    }
+
     func testEditorAlreadyOnEverySpaceKeepsItsWindow() async {
         await MainActor.run {
             _ = NSApplication.shared
@@ -56,12 +104,58 @@ final class WorkspaceTests: XCTestCase {
             let original = editor.window
             defer { editor.window.close() }
             original.collectionBehavior = [.canJoinAllSpaces]
-            editor.prepareForScreenshot(fromAnotherSpace: true)
+            editor.prepareForScreenshot(wasVisibleHere: false)
             XCTAssertTrue(editor.window === original)
         }
     }
 
-    func testSettingsPreserveCopyAfterCaptureAcrossRelaunchAndShortcutReset() async throws {
+    func testBackgroundCapturesKeepEditorHiddenAndRespectClipboardChoice() async throws {
+        try await MainActor.run {
+            _ = NSApplication.shared
+            let suite = "SnipSnapSend.Background.\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let workspace = Workspace(defaults: defaults)
+            workspace.keepWorkingAfterCapture = true
+            let editor = EditorWindowController(content: NSView())
+            workspace.editor = editor
+            defer { editor.window.close() }
+            let original = editor.window
+            let pasteboard = NSPasteboard.withUniqueName()
+            defer { pasteboard.releaseGlobally() }
+            XCTAssertTrue(pasteboard.setString("Keep this", forType: .string))
+            var confirmations: [String] = []
+            workspace.onStatusMessage = { confirmations.append($0) }
+
+            let image = try Self.image()
+            workspace.receiveScreenshot(image, at: Date(), wasVisibleHere: false, pasteboard: pasteboard)
+            XCTAssertTrue(editor.window === original)
+            XCTAssertFalse(original.isVisible)
+            XCTAssertEqual(pasteboard.string(forType: .string), "Keep this")
+            let first = try XCTUnwrap(workspace.active)
+            XCTAssertTrue(first.dirty)
+            workspace.change { tab in
+                try tab.apply(Mark(tool: .crop, start: .zero, end: CGPoint(x: 75, y: 50),
+                                   ink: .gold, width: 4))
+            }
+
+            workspace.autoCopy = true
+            workspace.receiveScreenshot(image, at: Date(), wasVisibleHere: true, pasteboard: pasteboard)
+            XCTAssertTrue(editor.window === original)
+            XCTAssertFalse(original.isVisible)
+            XCTAssertEqual(workspace.tabs.count, 2)
+            XCTAssertEqual(workspace.activeID, workspace.tabs.last?.id)
+            XCTAssertTrue(workspace.tabs[0].canUndo)
+            XCTAssertEqual(workspace.tabs[0].rendered.width, 75)
+            let bytes = try XCTUnwrap(pasteboard.data(forType: .png))
+            XCTAssertEqual(NSBitmapImageRep(data: bytes)?.pixelsWide, 160)
+            XCTAssertEqual(confirmations, ["✓ Capture 1", "✓ Capture 2"])
+            workspace.combine()
+            XCTAssertEqual(workspace.request?.sources.map { $0.image.width }, [75, 160])
+        }
+    }
+
+    func testCapturePreferencesAreIndependentAcrossRelaunchAndShortcutReset() async throws {
         try await MainActor.run {
             let suite = "SnipSnapSend.Settings.\(UUID().uuidString)"
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -70,13 +164,19 @@ final class WorkspaceTests: XCTestCase {
             defaults.set(true, forKey: "copyOnCapture") // Existing v0.2.0 preference
             let workspace = Workspace(defaults: defaults)
             XCTAssertTrue(workspace.autoCopy)
+            XCTAssertFalse(workspace.keepWorkingAfterCapture)
             let hotKeys = CaptureHotKeys(defaults: defaults)
             let settings = CaptureSettingsView(hotKeys: hotKeys, workspace: workspace)
+            settings.workspace.keepWorkingAfterCapture = true
             hotKeys.reset()
             XCTAssertTrue(Workspace(defaults: defaults).autoCopy)
+            XCTAssertTrue(Workspace(defaults: defaults).keepWorkingAfterCapture)
             settings.workspace.autoCopy = false
             XCTAssertFalse(workspace.autoCopy)
             XCTAssertFalse(Workspace(defaults: defaults).autoCopy)
+            XCTAssertTrue(Workspace(defaults: defaults).keepWorkingAfterCapture)
+            settings.workspace.keepWorkingAfterCapture = false
+            XCTAssertFalse(Workspace(defaults: defaults).keepWorkingAfterCapture)
         }
     }
 

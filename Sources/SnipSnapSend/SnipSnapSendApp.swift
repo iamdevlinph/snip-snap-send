@@ -71,8 +71,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         workspace.onCountdown = { [weak self] remaining in
             self?.statusItem?.button?.title = remaining.map { "\($0)s" } ?? ""
         }
-        workspace.onColorCopied = { [weak self] hex in
-            self?.statusItem?.button?.title = "✓ \(hex)"
+        workspace.onStatusMessage = { [weak self] message in
+            self?.confirmation?.cancel()
+            self?.statusItem?.button?.title = message
             self?.confirmation = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
                 self?.statusItem?.button?.title = ""

@@ -18,6 +18,7 @@ final class EditorWindowController {
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
+        window.collectionBehavior.insert(.moveToActiveSpace)
         window.title = "Snip Snap Send"
         window.contentView = content
         window.contentMinSize = NSSize(width: 900, height: 550)
@@ -25,9 +26,19 @@ final class EditorWindowController {
         return window
     }
 
-    func prepareForScreenshot(fromAnotherSpace: Bool) {
+    /// Only reuse a window we actually saw on the capture desktop. The close
+    /// button orders it out, and isOnActiveSpace is predictive while hidden.
+    func hideForCapture() -> Bool {
+        guard window.isVisible, !window.isMiniaturized, !NSApp.isHidden,
+              window.isOnActiveSpace else { return false }
+        window.orderOut(nil)
+        return true
+    }
+
+    func prepareForScreenshot(wasVisibleHere: Bool) {
         let previous = window
-        guard fromAnotherSpace, !previous.styleMask.contains(.fullScreen),
+        guard !wasVisibleHere || !previous.isOnActiveSpace,
+              !previous.styleMask.contains(.fullScreen),
               !previous.collectionBehavior.contains(.canJoinAllSpaces),
               previous.attachedSheet == nil, let content = previous.contentView else { return }
 
@@ -44,5 +55,18 @@ final class EditorWindowController {
         replacement.setFrame(frame, display: false)
         replacement.delegate = delegate
         window = replacement
+    }
+
+    func presentScreenshot(wasVisibleHere: Bool) -> Bool {
+        prepareForScreenshot(wasVisibleHere: wasVisibleHere)
+        // An activation request can switch Spaces. First order the window
+        // without activating, then check its actual, visible location.
+        if window.styleMask.contains(.fullScreen) && !window.isOnActiveSpace { return false }
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
+        window.orderFrontRegardless()
+        guard window.isVisible, window.isOnActiveSpace else { return false }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+        return true
     }
 }
