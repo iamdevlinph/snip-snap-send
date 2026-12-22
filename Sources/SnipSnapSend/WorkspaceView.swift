@@ -4,6 +4,7 @@ import SwiftUI
 struct WorkspaceView: View {
     @ObservedObject var workspace: Workspace
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         VStack(spacing: 0) {
@@ -130,6 +131,11 @@ struct WorkspaceView: View {
 
     private func tabButton(_ item: CaptureTab) -> some View {
         let current = item.id == workspace.activeID
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        let increased = contrast == .increased
+        let inactiveFill = Color.primary.opacity(increased ? 0.15 : 0.10)
+        let inactiveEdge = Color.primary.opacity(increased ? 0.72 : 0.52)
+        let selectedEdge = increased ? Color.primary : Color.accentColor
         return HStack(spacing: 6) {
             Button { workspace.activate(item.id) } label: {
                 HStack(spacing: 7) {
@@ -146,6 +152,7 @@ struct WorkspaceView: View {
                 .frame(height: 32).contentShape(Rectangle())
             }
             .help(item.title + (item.dirty ? " • Unsaved" : ""))
+            .accessibilityAddTraits(current ? .isSelected : [])
             Button { workspace.close(item.id) } label: {
                 Image(systemName: "xmark").font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.secondary).frame(width: 20, height: 22).contentShape(Rectangle())
@@ -153,9 +160,11 @@ struct WorkspaceView: View {
         }
         .buttonStyle(.plain)
         .padding(.leading, 8).padding(.trailing, 4)
-        .background(current ? Color(nsColor: .controlBackgroundColor) : .clear,
-                    in: RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.primary.opacity(current ? 0.1 : 0)))
+        .background(current ? Color(nsColor: .controlBackgroundColor) : inactiveFill, in: shape)
+        .overlay {
+            shape.strokeBorder(current ? selectedEdge : inactiveEdge, lineWidth: current ? 2 : 1)
+                .allowsHitTesting(false)
+        }
         .frame(height: 48)
     }
 
