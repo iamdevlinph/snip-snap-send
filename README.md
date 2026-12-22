@@ -91,4 +91,8 @@ swift test
 bash launch.command
 ```
 
-The launcher creates a locally signed app in `dist/`. Run `bash package.command` to build and verify the universal DMG and ZIP. Import and Combine support up to 64 megapixels and 32,768 pixels per side. See the [release guide](.agents/skills/snip-snap-send-release/SKILL.md) for signing and publishing, and [third-party notices](THIRDPARTY.md) for licenses.
+The launcher creates a locally signed app in `dist/`. Run `bash package.command` to build and verify the universal DMG and ZIP. Import and Combine support up to 64 megapixels and 32,768 pixels per side. See the [release guide](.agents/skills/snip-snap-send-release/SKILL.md) for signing and publishing.
+
+## License
+
+Snip Snap Send is licensed under the [MIT License](LICENSE). See [third-party notices](THIRDPARTY.md) for QuickSwitch, Sparkle and its bundled components.

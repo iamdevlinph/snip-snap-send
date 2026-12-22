@@ -32,6 +32,8 @@ verify_snip_snap_send() {
     local framework="$bundle/Contents/Frameworks/Sparkle.framework"
     test -x "$binary"
     test -s "$bundle/Contents/Resources/SnipSnapSend.icns"
+    cmp LICENSE "$bundle/Contents/Resources/LICENSE.txt"
+    cmp THIRDPARTY.md "$bundle/Contents/Resources/THIRDPARTY.md"
     test -s "$bundle/Contents/Resources/Sparkle-LICENSE.txt"
     test -x "$framework/Sparkle"
     xcrun lipo "$framework/Sparkle" -verify_arch arm64 x86_64
@@ -73,6 +75,7 @@ build_snip_snap_send() {
     fi
     plutil -lint "$info"
     install -m 644 Support/SnipSnapSend.icns "$bundle/Contents/Resources/SnipSnapSend.icns"
+    install -m 644 LICENSE "$bundle/Contents/Resources/LICENSE.txt"
     install -m 644 THIRDPARTY.md "$bundle/Contents/Resources/THIRDPARTY.md"
 
     if [[ "$mode" == universal ]]; then
