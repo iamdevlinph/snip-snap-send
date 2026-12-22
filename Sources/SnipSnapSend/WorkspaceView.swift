@@ -219,6 +219,13 @@ struct WorkspaceView: View {
                     onDelete: { workspace.change(tab.id) { try $0.removeSelection() } }
                 )
                 .frame(width: size.width * scale, height: size.height * scale)
+                // Keep the bitmap in SwiftUI's render tree. AppKit draws only
+                // the live handles and drag preview above the committed pixels.
+                .background {
+                    Image(decorative: tab.rendered, scale: 1)
+                        .resizable()
+                        .interpolation(scale * displayScale > 1 ? .none : .high)
+                }
                 .background(Color(nsColor: .textBackgroundColor))
                 .shadow(color: .black.opacity(0.16), radius: 9, y: 3)
                 .padding(26)

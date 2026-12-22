@@ -191,8 +191,6 @@ struct CanvasView: NSViewRepresentable {
             context.saveGState()
             defer { context.restoreGState() }
             context.clip(to: bounds)
-            context.interpolationQuality = scaleX > 1 ? .none : .high
-            context.draw(tab.rendered, in: bounds)
 
             if tab.tool == .select {
                 if let mark = drag?.preview ?? tab.selection {
