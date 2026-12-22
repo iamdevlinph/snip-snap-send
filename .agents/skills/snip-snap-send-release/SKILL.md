@@ -39,6 +39,10 @@ Monitor the single macOS job. It uses the built-in GitHub token, tests the app, 
 
 Check that the published tag points to the tested commit, the body matches `RELEASE_NOTES.md`, and the workflow downloaded and compared both assets byte for byte. Link `SnipSnapSend-X.Y.Z.dmg` first, followed by the release and optional `SnipSnapSend-X.Y.Z.zip`. Confirm the three sample images on the screenshots branch match the current app. While the repository is private, mention that access is required. Report the commit and checks.
 
+## Refresh screenshots only
+
+For a requested screenshot update outside a release, keep the version and tag untouched. Use the exact subject `Refresh sample screenshots` without a skip marker on main. The separate preview job runs just the bundled examples. Review all three images on the screenshots branch before updating the product page.
+
 ## Retry an unpublished build
 
 Check the failure logs, release, draft, tag and active runs. Keep the same version while correcting a failed candidate. Once checks pass and there is no active run or existing release, use exactly one route.

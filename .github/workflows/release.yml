@@ -120,22 +120,29 @@ jobs:
       - name: Update product screenshots using the bundled sample tabs
         env:
           GH_TOKEN: ${{ github.token }}
+        run: bash Support/publish-screenshots.sh
+
+  screenshots:
+    if: >-
+      github.ref == 'refs/heads/main' && github.repository == 'iamdevlinph/snip-snap-send' &&
+      github.event_name == 'push' && github.event.head_commit.message == 'Refresh sample screenshots'
+    runs-on: macos-15
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Refresh screenshots without publishing an app version
         run: |
           set -euo pipefail
-          gh auth setup-git
-          remote="https://github.com/$GITHUB_REPOSITORY.git"
-          pictures="$RUNNER_TEMP/screenshots"
-          if git ls-remote --exit-code --heads "$remote" screenshots >/dev/null; then
-            git clone --single-branch --branch screenshots --depth 1 "$remote" "$pictures"
-          else
-            git init -b screenshots "$pictures"
-            git -C "$pictures" remote add origin "$remote"
-          fi
-          cd "$pictures"
-          cp "$RUNNER_TEMP/previews/"{Editor,Combine,Result}.png .
-          git add -- Editor.png Combine.png Result.png
-          if ! git diff --cached --quiet; then
-            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-              commit -m "Show Snip Snap Send $VERSION with sample tabs [skip ci]"
-            git push origin HEAD:refs/heads/screenshots
-          fi
+          echo "VERSION=$(cat VERSION)" >> "$GITHUB_ENV"
+          swift run SnipSnapSend --sample-previews "$RUNNER_TEMP/previews"
+          for screen in Editor Combine Result; do
+            sips -g pixelWidth -g pixelHeight "$RUNNER_TEMP/previews/$screen.png"
+          done
+
+      - name: Publish the three bundled examples
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash Support/publish-screenshots.sh

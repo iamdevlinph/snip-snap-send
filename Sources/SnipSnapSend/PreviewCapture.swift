@@ -72,9 +72,10 @@ enum PreviewCapture {
     }
 
     private static func capture<Content: View>(_ content: Content, scene: Scene, in directory: URL) async throws {
-        let size = CGSize(width: 1120, height: 730)
-        let host = NSHostingView(rootView: content.frame(width: size.width, height: size.height)
-            .background(Color(nsColor: .windowBackgroundColor)))
+        // A hosted Mac can have a 1024 × 768 display including its menu bar
+        // and Dock. Let the native layout adapt to the content area AppKit grants.
+        let size = CGSize(width: 1000, height: 620)
+        let host = NSHostingView(rootView: content.background(Color(nsColor: .windowBackgroundColor)))
         host.sizingOptions = []
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -89,10 +90,9 @@ enum PreviewCapture {
 
         // Allow the controls to finish layout and the sheet to build its thumbnails.
         // Reject a missing canvas even if the tab strip and toolbar are visible.
-        for attempt in 0..<6 {
+        for _ in 0..<6 {
             try await Task.sleep(for: .milliseconds(500))
-            // Some runner configurations only support caching the content view.
-            let view: NSView = attempt < 3 ? host : (host.superview ?? host)
+            let view = host
             view.layoutSubtreeIfNeeded()
             view.displayIfNeeded()
             print("Capturing \(scene.rawValue) in \(view.bounds)")
@@ -132,18 +132,6 @@ enum PreviewCapture {
             }
         }
         print("Missing sample colors. Sky pixels \(sky), details \(detail)")
-        if let thumb = image.cgImage {
-            let w = 320, h = 210
-            if let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
-                                   bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
-                ctx.draw(thumb, in: CGRect(x: 0, y: 0, width: w, height: h))
-                if let frame = ctx.makeImage(),
-                   let data = NSBitmapImageRep(cgImage: frame).representation(using: .jpeg, properties: [.compressionFactor: 0.6]) {
-                    print("Sample-only diagnostic " + data.base64EncodedString())
-                }
-            }
-        }
         return false
     }
 }
