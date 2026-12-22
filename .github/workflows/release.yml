@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: snip-snap-send-release
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event.before == 'a1a654816569239c807f6a41784c1b4997679fc2' && github.event.head_commit.message == 'Retry release v0.2.2' }}
 
 jobs:
   release:
@@ -19,7 +19,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' ||
        startsWith(github.event.head_commit.message, 'Release v') ||
        startsWith(github.event.head_commit.message, 'Retry release v'))
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 15
     env:
       SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
