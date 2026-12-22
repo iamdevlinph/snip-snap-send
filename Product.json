@@ -1,6 +1,6 @@
 {
-  "version": "0.2.3",
-  "commit": "423e1326c4bc9c2a7c7503be27f53b469adef548",
+  "version": "0.3.0",
+  "commit": "ca4e7ad927ab3b99d2b690f271f1edd065273098",
   "shortcuts": {
     "copyColor": "⌘C",
     "global": [
@@ -46,22 +46,22 @@
     "Editor.png": {
       "width": 1000,
       "height": 620,
-      "sha256": "80dcdc7cb97eabc9567c0c716257657fc1c8b82546cc25032be9ebd56faabc3e"
+      "sha256": "88ce14d984cf99e3df84ffd327e221d055e2086d6b6b4c43c39f64e739fc1190"
     },
     "Combine.png": {
       "width": 1000,
       "height": 620,
-      "sha256": "ec441f9527a3569318acc68069695aca0180906f180d566b94db0753f3cd7bf4"
+      "sha256": "d50b60b7c51d48f75a3723626051b2affc71eb8a0b3188bd2d936f27b48f8340"
     },
     "Result.png": {
       "width": 1000,
       "height": 620,
-      "sha256": "8495c3a471edd9cb21b82ccd5d9d37030841723b85e649a8890c93348502bf88"
+      "sha256": "eb83adba68bb62c8c122ce9b4b3640fde1f88c5eb77ce892e220aa9d74b8f038"
     },
     "Hotkeys.png": {
       "width": 516,
-      "height": 628,
-      "sha256": "d30e80bc74ca45dc4b25a146c29a611e13b5a15251b1b97e630ad64f0e1c64c7"
+      "height": 674,
+      "sha256": "b47adb0bd05d358dcb246c435b96d65de3131dc32a22a77eec9df1cde86a429f"
     }
   }
 }
