@@ -3,7 +3,6 @@ name: Release Snip Snap Send
 on:
   push:
     branches: [main]
-    paths: [VERSION]
   workflow_dispatch:
 
 permissions:
@@ -15,7 +14,11 @@ concurrency:
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/main' && github.repository == 'iamdevlinph/snip-snap-send'
+    if: >-
+      github.ref == 'refs/heads/main' && github.repository == 'iamdevlinph/snip-snap-send' &&
+      (github.event_name == 'workflow_dispatch' ||
+       startsWith(github.event.head_commit.message, 'Release v') ||
+       startsWith(github.event.head_commit.message, 'Retry release v'))
     runs-on: macos-15
     timeout-minutes: 15
     steps:
@@ -30,7 +33,19 @@ jobs:
         run: |
           set -euo pipefail
           source Support/build.sh
-          version="$(snip_snap_send_version)"
+          version="$(python3 .agents/skills/snip-snap-send-release/bump.py --check)"
+          test "$(snip_snap_send_version)" = "$version"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            subject="$(git log -1 --format=%s)"
+            if [[ "$subject" == "Release v$version" ]]; then
+              if git diff --quiet HEAD^ HEAD -- VERSION; then
+                echo "::error::A new release must change VERSION."
+                exit 1
+              fi
+            else
+              test "$subject" = "Retry release v$version"
+            fi
+          fi
           test -s RELEASE_NOTES.md
           if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::Release v$version already exists. Use a new version for a new build."
@@ -43,10 +58,32 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Run unit tests
-        run: swift test
+        run: |
+          set -euo pipefail
+          python3 .agents/skills/snip-snap-send-release/test_release.py
+          swift test
 
       - name: Build and verify the universal DMG and ZIP
         run: bash package.command
+
+      - name: Launch the packaged app and render the sample workflow
+        run: |
+          set -euo pipefail
+          app="dist/SnipSnapSend-$VERSION.zip"
+          ditto -x -k "$app" "$RUNNER_TEMP/launch"
+          python3 - <<'PYTHON'
+          import os, subprocess
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"])
+          executable = root / "launch/Snip Snap Send.app/Contents/MacOS/SnipSnapSend"
+          output = root / "previews"
+          output.mkdir(exist_ok=True)
+          subprocess.run([str(executable), "--sample-previews", str(output)], timeout=45, check=True)
+          for name in ("Editor", "Combine", "Result"):
+              data = (output / (name + ".png")).read_bytes()
+              assert data.startswith(b"\x89PNG") and len(data) > 10000
+              print(name, len(data), "bytes")
+          PYTHON
 
       - name: Publish and verify both downloads
         env:
@@ -59,6 +96,19 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$tag" "dist/$image" "dist/$archive" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "Snip Snap Send $tag" --notes-file RELEASE_NOTES.md
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,body,assets,url > "$RUNNER_TEMP/release.json"
+          python3 - "$RUNNER_TEMP/release.json" "$tag" "$image" "$archive" <<'PYTHON'
+          import json, sys
+          from pathlib import Path
+          path, tag, *files = sys.argv[1:]
+          release = json.loads(Path(path).read_text())
+          assert release["tagName"] == tag and not release["isDraft"]
+          assert release["body"].strip() == Path("RELEASE_NOTES.md").read_text().strip()
+          assets = {a["name"]: a["size"] for a in release["assets"]}
+          for filename in files:
+              assert assets.get(filename) == (Path("dist") / filename).stat().st_size > 0
+          print("Verified release notes and assets at", release["url"])
+          PYTHON
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
             --pattern "$image" --pattern "$archive" --dir "$RUNNER_TEMP/download"
           for file in "$image" "$archive"; do
@@ -66,3 +116,26 @@ jobs:
             echo "Verified $file"
           done
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+
+      - name: Update product screenshots using the bundled sample tabs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          pictures="$RUNNER_TEMP/screenshots"
+          if git ls-remote --exit-code --heads "$remote" screenshots >/dev/null; then
+            git clone --single-branch --branch screenshots --depth 1 "$remote" "$pictures"
+          else
+            git init -b screenshots "$pictures"
+            git -C "$pictures" remote add origin "$remote"
+          fi
+          cd "$pictures"
+          cp "$RUNNER_TEMP/previews/"{Editor,Combine,Result}.png .
+          git add -- Editor.png Combine.png Result.png
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Show Snip Snap Send $VERSION with sample tabs [skip ci]"
+            git push origin HEAD:refs/heads/screenshots
+          fi

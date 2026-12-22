@@ -1,0 +1,249 @@
+import AppKit
+import SwiftUI
+
+struct CanvasView: NSViewRepresentable {
+    let tab: CaptureTab
+    let onSelect: (UUID?) -> Void
+    let onCommit: (Mark) -> Void
+    let onDelete: () -> Void
+
+    func makeNSView(context: Context) -> Surface { Surface(self) }
+
+    func updateNSView(_ view: Surface, context: Context) {
+        view.update(self)
+    }
+
+    static func dismantleNSView(_ view: Surface, coordinator: ()) {
+        view.endDrag()
+    }
+
+    final class Surface: NSView {
+        private enum Action { case insert, move, resizeStart, resizeEnd }
+        private struct Drag {
+            let action: Action
+            let anchor: CGPoint
+            let original: Mark
+            var preview: Mark
+        }
+
+        private var canvas: CanvasView
+        private var tab: CaptureTab { canvas.tab }
+        private var drag: Drag?
+        private var scaleX: CGFloat { bounds.width / tab.viewport.width }
+        private var scaleY: CGFloat { bounds.height / tab.viewport.height }
+        private var imageHeight: CGFloat { CGFloat(tab.original.height) }
+
+        init(_ canvas: CanvasView) {
+            self.canvas = canvas
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { fatalError("Programmatic view") }
+
+        func update(_ next: CanvasView) {
+            let changedTool = tab.tool != next.tab.tool
+            if changedTool || tab.id != next.tab.id || tab.edits != next.tab.edits || tab.zoom != next.tab.zoom {
+                endDrag()
+            }
+            canvas = next
+            if changedTool { window?.invalidateCursorRects(for: self) }
+            needsDisplay = true
+        }
+
+        func endDrag() {
+            drag = nil
+            needsDisplay = true
+        }
+
+        override var acceptsFirstResponder: Bool { true }
+        override func resetCursorRects() {
+            addCursorRect(bounds, cursor: tab.tool == .select ? .arrow : .crosshair)
+        }
+
+        // NSView and CGContext are bottom-left based. Edits use original, top-left
+        // pixels even after a crop, a zoom change, or scrolling the canvas.
+        private func pixel(_ point: CGPoint) -> CGPoint {
+            let x = min(bounds.maxX, max(bounds.minX, point.x))
+            let y = min(bounds.maxY, max(bounds.minY, point.y))
+            return CGPoint(x: tab.viewport.minX + (x - bounds.minX) / scaleX,
+                           y: tab.viewport.minY + (bounds.maxY - y) / scaleY)
+        }
+
+        private func local(_ pixel: CGPoint) -> CGPoint {
+            CGPoint(x: bounds.minX + (pixel.x - tab.viewport.minX) * scaleX,
+                    y: bounds.maxY - (pixel.y - tab.viewport.minY) * scaleY)
+        }
+
+        private func hitMark(at p: CGPoint) -> Mark? {
+            let tolerance = 5 / min(scaleX, scaleY)
+            var blur: Mark?
+            // Rendering places all blurs underneath all other marks, even if
+            // a blur was applied most recently.
+            for mark in tab.edits.marks.reversed() {
+                let padding = mark.width / 2
+                guard mark.bounds.insetBy(dx: -padding, dy: -padding).intersects(tab.viewport),
+                      mark.contains(p, tolerance: tolerance) else { continue }
+                if mark.tool != .blur { return mark }
+                if blur == nil { blur = mark }
+            }
+            return blur
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            guard !bounds.isEmpty else { return }
+            window?.makeFirstResponder(self)
+            endDrag()
+            let location = convert(event.locationInWindow, from: nil)
+            let p = pixel(location)
+            if tab.tool != .select {
+                let mark = Mark(tool: tab.tool, start: p, end: p, ink: tab.ink, width: tab.width,
+                                number: tab.tool == .step ? tab.edits.nextStep : 0)
+                drag = Drag(action: .insert, anchor: p, original: mark, preview: mark)
+                return
+            }
+
+            // A visible handle wins over a mark behind it. The hit target stays
+            // the same size in screen points at every zoom level.
+            if let mark = tab.selection, mark.tool != .step {
+                let a = local(mark.start), b = local(mark.end)
+                let da = hypot(location.x - a.x, location.y - a.y)
+                let db = hypot(location.x - b.x, location.y - b.y)
+                if min(da, db) <= 8 {
+                    drag = Drag(action: da < db ? .resizeStart : .resizeEnd,
+                                anchor: p, original: mark, preview: mark)
+                    return
+                }
+            }
+            let target = hitMark(at: p)
+            if let mark = target {
+                drag = Drag(action: .move, anchor: p, original: mark, preview: mark)
+            }
+            canvas.onSelect(target?.id)
+        }
+
+        override func mouseDragged(with event: NSEvent) { updateDrag(event) }
+
+        // A zero-distance drag must preserve the original geometry, even if
+        // part of the selected mark falls beyond a crop.
+        private func displacement(_ delta: CGFloat, lower: CGFloat, upper: CGFloat) -> CGFloat {
+            min(max(0, upper), max(min(0, lower), delta))
+        }
+
+        private func updateDrag(_ event: NSEvent) {
+            guard var current = drag, !bounds.isEmpty else { return }
+            let p = pixel(convert(event.locationInWindow, from: nil))
+            var mark = current.original
+            let dx = p.x - current.anchor.x, dy = p.y - current.anchor.y
+            switch current.action {
+            case .insert:
+                mark.end = p
+                if mark.tool == .step { mark.start = p }
+            case .move:
+                // Keep the original size and allow a partially cropped annotation
+                // to move without snapping its invisible edges into the viewport.
+                let rect = mark.bounds
+                let limit = tab.viewport.contains(rect) ? tab.viewport :
+                    CGRect(x: 0, y: 0, width: tab.original.width, height: tab.original.height)
+                let x = displacement(dx, lower: limit.minX - rect.minX, upper: limit.maxX - rect.maxX)
+                let y = displacement(dy, lower: limit.minY - rect.minY, upper: limit.maxY - rect.maxY)
+                mark.start = CGPoint(x: mark.start.x + x, y: mark.start.y + y)
+                mark.end = CGPoint(x: mark.end.x + x, y: mark.end.y + y)
+            case .resizeStart, .resizeEnd:
+                let old = current.action == .resizeStart ? mark.start : mark.end
+                let x = displacement(dx, lower: tab.viewport.minX - old.x, upper: tab.viewport.maxX - old.x)
+                let y = displacement(dy, lower: tab.viewport.minY - old.y, upper: tab.viewport.maxY - old.y)
+                let next = CGPoint(x: old.x + x, y: old.y + y)
+                if current.action == .resizeStart { mark.start = next } else { mark.end = next }
+            }
+            current.preview = mark
+            drag = current
+            needsDisplay = true
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            updateDrag(event)
+            guard let edit = drag else { return }
+            endDrag()
+            guard edit.preview.valid, edit.action == .insert || edit.preview != edit.original else { return }
+            canvas.onCommit(edit.preview)
+        }
+
+        override func cancelOperation(_ sender: Any?) {
+            endDrag()
+            if tab.tool == .select { canvas.onSelect(nil) }
+        }
+
+        override func keyDown(with event: NSEvent) {
+            if event.keyCode == 53 {
+                cancelOperation(nil)
+            } else if (event.keyCode == 51 || event.keyCode == 117),
+                      event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
+                      tab.tool == .select, tab.selection != nil {
+                endDrag()
+                canvas.onDelete()
+            } else {
+                super.keyDown(with: event)
+            }
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            guard !bounds.isEmpty, let context = NSGraphicsContext.current?.cgContext else { return }
+            context.saveGState()
+            defer { context.restoreGState() }
+            context.clip(to: bounds)
+            context.interpolationQuality = scaleX > 1 ? .none : .high
+            context.draw(tab.rendered, in: bounds)
+
+            if tab.tool == .select {
+                if let mark = drag?.preview ?? tab.selection {
+                    outline(mark, handles: mark.tool != .step, in: context)
+                }
+                return
+            }
+            guard let mark = drag?.preview, mark.valid else { return }
+            if mark.tool == .blur || mark.tool == .crop {
+                outline(mark, handles: false, in: context)
+                return
+            }
+            context.translateBy(x: bounds.minX, y: bounds.minY)
+            context.scaleBy(x: scaleX, y: scaleY)
+            context.translateBy(x: -tab.viewport.minX, y: tab.viewport.maxY - imageHeight)
+            Markup.draw(mark, in: context, imageHeight: imageHeight)
+        }
+
+        // Only the overlay uses view points. It is never part of the exported bitmap.
+        private func outline(_ mark: Mark, handles: Bool, in context: CGContext) {
+            let first = local(mark.start), last = local(mark.end)
+            let path = CGMutablePath()
+            if mark.tool == .arrow {
+                path.move(to: first)
+                path.addLine(to: last)
+            } else {
+                let box = mark.bounds
+                let frame = CGRect(origin: local(CGPoint(x: box.minX, y: box.maxY)),
+                                   size: CGSize(width: box.width * scaleX, height: box.height * scaleY))
+                if mark.tool == .step { path.addEllipse(in: frame) } else { path.addRect(frame) }
+            }
+            context.saveGState()
+            context.setStrokeColor(NSColor.white.cgColor)
+            context.setLineWidth(2)
+            context.addPath(path)
+            context.strokePath()
+            context.setStrokeColor(NSColor.black.cgColor)
+            context.setLineWidth(1.25)
+            context.setLineDash(phase: 0, lengths: [4, 3])
+            context.addPath(path)
+            context.strokePath()
+            context.restoreGState()
+            guard handles else { return }
+            context.setFillColor(NSColor.white.cgColor)
+            context.setStrokeColor(NSColor.systemBlue.cgColor)
+            context.setLineWidth(2)
+            for point in [first, last] {
+                let knob = CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)
+                context.fillEllipse(in: knob)
+                context.strokeEllipse(in: knob)
+            }
+        }
+    }
+}

@@ -1,0 +1,259 @@
+import SwiftUI
+
+@MainActor
+struct WorkspaceView: View {
+    @ObservedObject var workspace: Workspace
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider()
+            if let tab = workspace.active {
+                tabs
+                Divider()
+                tools(tab)
+                Divider()
+                editor(tab)
+            } else {
+                welcome
+            }
+            Divider()
+            footer
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .sheet(item: $workspace.request) { request in
+            CombineSheet(sources: request.sources, onCreate: workspace.addCombined)
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Button { workspace.capture(.region) } label: {
+                Label("Capture Region", systemImage: "viewfinder")
+            }
+            .buttonStyle(.borderedProminent)
+            .help("Capture a region of the frozen screen (⇧⌘R)")
+            Button { workspace.capture(.display) } label: {
+                Label("Display", systemImage: "display")
+            }.help("Capture an entire display (⇧⌘D)")
+            Button { workspace.capture(.color) } label: {
+                Label("Pick Color", systemImage: "eyedropper")
+            }.help("Copy the hex value of a pixel (⇧⌘P)")
+            Divider().frame(height: 21)
+            Button(action: workspace.openFiles) { Label("Open", systemImage: "folder") }
+                .help("Open images in new tabs (⌘O)")
+            Button(action: workspace.combine) { Label("Combine", systemImage: "rectangle.on.rectangle") }
+                .disabled(workspace.tabs.count < 2)
+                .help("Select two or more images to combine (⌘K)")
+            Spacer(minLength: 4)
+            Button(action: workspace.copyImage) { Label("Copy", systemImage: "doc.on.doc") }
+                .help("Copy this image with edits (⌘C)").disabled(workspace.active == nil)
+            Button(action: workspace.saveActive) { Label("Save", systemImage: "square.and.arrow.down") }
+                .help("Save this image as PNG (⌘S)").disabled(workspace.active == nil)
+            Divider().frame(height: 21)
+            Button(action: workspace.deleteAll) { Label("Delete All", systemImage: "trash") }
+                .disabled(workspace.tabs.isEmpty)
+                .help("Close all tabs with a chance to save first")
+        }
+        .labelStyle(.titleAndIcon)
+        .padding(.horizontal, 14).frame(height: 50)
+    }
+
+    private var welcome: some View {
+        VStack(spacing: 15) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable().scaledToFit().frame(width: 106, height: 106)
+            Text("Snip Snap Send").font(.system(size: 27, weight: .bold))
+            Text("Take a screenshot, open a file, or paste an image with ⌘V.\nEach image opens in its own editable tab.")
+                .font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center).lineSpacing(4)
+            HStack(spacing: 12) {
+                Button("Capture Region") { workspace.capture(.region) }.buttonStyle(.borderedProminent)
+                Button("Open Images…", action: workspace.openFiles)
+            }.controlSize(.large).padding(.top, 7)
+            Button("Try combining three sample images", action: workspace.showSamples)
+                .buttonStyle(.link)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .textBackgroundColor))
+    }
+
+    private var tabs: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(workspace.tabs) { item in
+                        tabButton(item).id(item.id)
+                    }
+                }
+                .padding(.horizontal, 10)
+            }
+            .frame(height: 48)
+            .background(Color.primary.opacity(0.035))
+            .onChange(of: workspace.activeID, initial: true) { _, id in
+                if let id { proxy.scrollTo(id) }
+            }
+        }
+    }
+
+    private func tabButton(_ item: CaptureTab) -> some View {
+        let current = item.id == workspace.activeID
+        return HStack(spacing: 6) {
+            Button { workspace.activate(item.id) } label: {
+                HStack(spacing: 7) {
+                    Image(decorative: item.rendered, scale: 1)
+                        .resizable().scaledToFit().frame(width: 33, height: 23)
+                        .clipShape(RoundedRectangle(cornerRadius: 3))
+                    Text(item.title).fontWeight(current ? .semibold : .regular)
+                        .truncationMode(.middle).lineLimit(1).frame(maxWidth: 136)
+                    if item.dirty {
+                        Circle().fill(Color.accentColor).frame(width: 6, height: 6)
+                            .accessibilityLabel("Unsaved")
+                    }
+                }
+                .frame(height: 32).contentShape(Rectangle())
+            }
+            .help(item.title + (item.dirty ? " • Unsaved" : ""))
+            Button { workspace.close(item.id) } label: {
+                Image(systemName: "xmark").font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary).frame(width: 20, height: 22).contentShape(Rectangle())
+            }.help("Close \(item.title)").accessibilityLabel("Close \(item.title)")
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, 8).padding(.trailing, 4)
+        .background(current ? Color(nsColor: .controlBackgroundColor) : .clear,
+                    in: RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.primary.opacity(current ? 0.1 : 0)))
+        .frame(height: 48)
+    }
+
+    private func tools(_ tab: CaptureTab) -> some View {
+        HStack(spacing: 5) {
+            ForEach(Tool.allCases, id: \.self) { tool in
+                Button {
+                    workspace.change(tab.id) {
+                        $0.tool = tool
+                        $0.selected = nil
+                        if tool == .highlight { $0.ink = .gold }
+                    }
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: tool.symbol).font(.system(size: 15, weight: .medium)).frame(height: 20)
+                        Text(tool.rawValue).font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundStyle(tool == tab.tool ? Color.accentColor : Color.primary)
+                    .frame(width: 57, height: 46)
+                    .background(Color.accentColor.opacity(tool == tab.tool ? 0.13 : 0),
+                                in: RoundedRectangle(cornerRadius: 7))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help(tool.hint)
+                .accessibilityLabel(tool.rawValue)
+                .accessibilityAddTraits(tool == tab.tool ? .isSelected : [])
+            }
+            Divider().frame(height: 26).padding(.horizontal, 5)
+            palette(tab)
+            Spacer(minLength: 4)
+            Button(action: workspace.undo) { Image(systemName: "arrow.uturn.backward") }
+                .help("Undo (⌘Z)").accessibilityLabel("Undo").disabled(!tab.canUndo)
+            Button(action: workspace.redo) { Image(systemName: "arrow.uturn.forward") }
+                .help("Redo (⇧⌘Z)").accessibilityLabel("Redo").disabled(!tab.canRedo)
+        }.padding(.horizontal, 12).frame(height: 60)
+    }
+
+    private func palette(_ tab: CaptureTab) -> some View {
+        let tool = tab.selection?.tool ?? tab.tool
+        let ink = tab.selection?.ink ?? tab.ink
+        let width = tab.selection?.width ?? tab.width
+        let hasWidth = [.arrow, .box, .step, .blur].contains(tool)
+        return HStack(spacing: 7) {
+            HStack(spacing: 5) {
+                ForEach(Ink.allCases, id: \.self) { choice in
+                    Button {
+                        workspace.change(tab.id) { document in
+                            document.ink = choice
+                            if var mark = document.selection {
+                                mark.ink = choice
+                                try document.apply(mark)
+                            }
+                        }
+                    } label: {
+                        Circle().fill(Color(cgColor: choice.color)).frame(width: 15, height: 15)
+                            .overlay(Circle().stroke(.black.opacity(0.16), lineWidth: 0.75))
+                            .padding(3)
+                            .overlay(Circle().stroke(Color.primary.opacity(ink == choice ? 0.8 : 0), lineWidth: 1.5))
+                    }
+                    .buttonStyle(.plain).help(choice.rawValue).accessibilityLabel(choice.rawValue)
+                }
+            }
+            .disabled(![Tool.arrow, .box, .step, .highlight].contains(tool))
+            Menu {
+                ForEach([2, 5, 9, 14], id: \.self) { value in
+                    Button("\(value) px") {
+                        workspace.change(tab.id) { document in
+                            document.width = CGFloat(value)
+                            if var mark = document.selection {
+                                mark.width = CGFloat(value)
+                                try document.apply(mark)
+                            }
+                        }
+                    }
+                }
+            } label: { Text("\(Int(width)) px") }
+            .frame(width: 74).disabled(!hasWidth).help("Stroke width, step size or blur strength")
+        }
+    }
+
+    private func editor(_ tab: CaptureTab) -> some View {
+        GeometryReader { geometry in
+            let size = tab.viewport.size
+            let ratio = min(max(1, geometry.size.width - 56) / size.width,
+                            max(1, geometry.size.height - 56) / size.height)
+            let scale = tab.zoom.map { $0 / displayScale } ?? min(1, ratio)
+            ScrollView([.vertical, .horizontal]) {
+                CanvasView(
+                    tab: tab,
+                    onSelect: { selection in workspace.change(tab.id) { $0.selected = selection } },
+                    onCommit: { mark in workspace.change(tab.id) { try $0.apply(mark) } },
+                    onDelete: { workspace.change(tab.id) { try $0.removeSelection() } }
+                )
+                .frame(width: size.width * scale, height: size.height * scale)
+                .background(Color(nsColor: .textBackgroundColor))
+                .shadow(color: .black.opacity(0.16), radius: 9, y: 3)
+                .padding(26)
+                .frame(minWidth: geometry.size.width, minHeight: geometry.size.height)
+            }
+            .id(tab.id)
+            .background(Color(nsColor: .underPageBackgroundColor))
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 12) {
+            if let tab = workspace.active {
+                Text("\(tab.rendered.width) × \(tab.rendered.height) px").monospacedDigit()
+                Divider().frame(height: 14)
+            }
+            Text(workspace.notice ?? workspace.active?.tool.hint ?? "Ready")
+                .foregroundStyle(.secondary).lineLimit(1)
+            Spacer()
+            Toggle("Copy after capture", isOn: $workspace.autoCopy)
+                .toggleStyle(.switch).controlSize(.mini).fixedSize()
+                .help("Automatically copy new screenshots to the clipboard")
+            if let tab = workspace.active {
+                Divider().frame(height: 14)
+                Menu {
+                    Button("Fit to Window") { workspace.change { $0.zoom = nil } }
+                    ForEach([25, 50, 75, 100, 150, 200, 400], id: \.self) { level in
+                        Button("\(level)%") { workspace.change { $0.zoom = CGFloat(level) / 100 } }
+                    }
+                } label: {
+                    Text(tab.zoom.map { "\(Int($0 * 100))%" } ?? "Fit")
+                }.frame(width: 82).help("Zoom")
+            }
+        }
+        .controlSize(.small).font(.system(size: 12))
+        .padding(.horizontal, 14).frame(height: 35)
+    }
+}
