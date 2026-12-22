@@ -38,8 +38,8 @@ final class Workspace: ObservableObject {
     @Published var autoCopy: Bool {
         didSet { defaults.set(autoCopy, forKey: "copyOnCapture") }
     }
-    weak var window: NSWindow?
-    private weak var movingEditor: NSWindow?
+    weak var editor: EditorWindowController?
+    private var window: NSWindow? { editor?.window }
     @Published var options: CaptureOptions {
         didSet { options.save(to: defaults) }
     }
@@ -116,27 +116,7 @@ final class Workspace: ObservableObject {
     func undo() { change { try $0.undo() } }
     func redo() { change { try $0.redo() } }
 
-    // AppKit can finish activation after activate() returns. Keep the temporary
-    // Space behavior until the editor actually becomes key.
-    func prepareEditorForPresentation(afterCapture: Bool) {
-        finishEditorMove()
-        guard afterCapture, let window, !window.styleMask.contains(.fullScreen),
-              !window.collectionBehavior.contains(.canJoinAllSpaces),
-              !window.collectionBehavior.contains(.moveToActiveSpace) else { return }
-        if window.isVisible && !window.isOnActiveSpace && !window.isMiniaturized {
-            window.orderOut(nil)
-        }
-        movingEditor = window
-        window.collectionBehavior.insert(.moveToActiveSpace)
-    }
-
-    func finishEditorMove() {
-        movingEditor?.collectionBehavior.remove(.moveToActiveSpace)
-        movingEditor = nil
-    }
-
-    func showEditor(afterCapture: Bool = false) {
-        prepareEditorForPresentation(afterCapture: afterCapture)
+    func showEditor() {
         if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         if window?.isMiniaturized == true { window?.deminiaturize(nil) }
         window?.makeKeyAndOrderFront(nil)
@@ -150,8 +130,7 @@ final class Workspace: ObservableObject {
 
     func capture(_ mode: FrozenCapture.Mode) {
         guard !busy, mode != .repeatLast || canRepeat else { return }
-        finishEditorMove()
-        let previous = NSWorkspace.shared.frontmostApplication
+        let startedElsewhere = window?.isOnActiveSpace == false
         // Don't hide and restore an editor on another desktop for a cancelled
         // selection or a color pick. Only a completed screenshot should move it.
         let hidEditor = window?.isOnActiveSpace == true && window?.isVisible == true
@@ -172,16 +151,18 @@ final class Workspace: ObservableObject {
             case .screenshot(let image, let timestamp):
                 self.serial += 1
                 self.add(CaptureTab(image, title: "Capture \(self.serial)", timestamp: timestamp))
-                self.showEditor(afterCapture: true)
+                self.editor?.prepareForScreenshot(fromAnotherSpace: startedElsewhere || self.window?.isOnActiveSpace == false)
+                self.showEditor()
                 if self.autoCopy { self.copyImage() }
             case .failure(let message):
                 self.showEditor()
                 self.alert("Screen capture unavailable", message)
             case .color, .cancelled:
-                if hidEditor { self.window?.orderFront(nil) }
-                if let previous, previous.processIdentifier != ProcessInfo.processInfo.processIdentifier {
-                    previous.activate(options: [])
-                } else if hidEditor { self.showEditor() }
+                // Nonactivating panels leave the previous application in charge.
+                if hidEditor {
+                    if NSApp.isActive { self.showEditor() }
+                    else { self.window?.orderFront(nil) }
+                }
                 if case .color(let hex) = outcome {
                     NSPasteboard.general.clearContents()
                     if NSPasteboard.general.setString(hex, forType: .string) {

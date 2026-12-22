@@ -159,6 +159,8 @@ final class FrozenCapture: NSObject {
             return
         }
         self.completion = completion
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(cancelSession(_:)),
+            name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
             if event.keyCode == 53 {
@@ -246,14 +248,7 @@ final class FrozenCapture: NSObject {
                     let candidates = windows.map { target, frame in
                         (target, frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY))
                     }
-                    let overlay = CaptureWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
-                    overlay.isReleasedWhenClosed = false
-                    overlay.level = .screenSaver
-                    overlay.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-                    overlay.hasShadow = false
-                    overlay.animationBehavior = .none
-                    overlay.acceptsMouseMovedEvents = true
-                    overlay.setFrame(screen.frame, display: false)
+                    let overlay = CaptureWindow(frame: screen.frame)
                     let view = FrozenView(size: screen.frame.size, image: image, mode: mode, fixed: fixed,
                                           windows: candidates, copyShortcut: copyShortcut) { [weak self] pick in
                         guard let self else { return }
@@ -270,12 +265,11 @@ final class FrozenCapture: NSObject {
                     overlay.makeFirstResponder(view)
                     overlays.append(overlay)
                 }
-                // Give activation a target on this desktop before AppKit looks
-                // for the editor on a different Space.
+                // Taking keyboard focus in a nonactivating panel leaves the old
+                // editor out of AppKit's key-window selection when the panel closes.
                 for overlay in overlays { overlay.orderFrontRegardless() }
                 let active = overlays.first { $0.frame.contains(NSEvent.mouseLocation) } ?? overlays.first
                 active?.makeKeyAndOrderFront(nil)
-                NSApp.activate()
                 NotificationCenter.default.addObserver(self, selector: #selector(cancelSession(_:)),
                     name: NSApplication.didResignActiveNotification, object: NSApp)
             } catch {
@@ -349,6 +343,7 @@ final class FrozenCapture: NSObject {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         NotificationCenter.default.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         if !overlays.isEmpty { NSCursor.setHiddenUntilMouseMoves(false) }
         for window in overlays {
             window.orderOut(nil)
@@ -360,7 +355,20 @@ final class FrozenCapture: NSObject {
     }
 }
 
-private final class CaptureWindow: NSWindow {
+final class CaptureWindow: NSPanel {
+    convenience init(frame: NSRect) {
+        self.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+        hidesOnDeactivate = false
+        level = .screenSaver
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        hasShadow = false
+        animationBehavior = .none
+        acceptsMouseMovedEvents = true
+        setFrame(frame, display: false)
+    }
+
+    override var canBecomeMain: Bool { false }
     override var canBecomeKey: Bool { true }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
@@ -472,6 +480,7 @@ final class FrozenView: NSView {
     required init?(coder: NSCoder) { fatalError("Programmatic view") }
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
+    override var needsPanelToBecomeKey: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
     override func cancelOperation(_ sender: Any?) { complete(.cancelled) }

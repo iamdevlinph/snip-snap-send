@@ -1,37 +1,63 @@
 import XCTest
 import AppKit
+import SwiftUI
 @testable import SnipSnapSend
 
 final class WorkspaceTests: XCTestCase {
-    func testOnlyScreenshotPresentationFollowsTheActiveSpace() async {
-        await MainActor.run {
+    func testCaptureOnAnotherSpaceReusesEditorContentAndTabHistory() async throws {
+        try await MainActor.run {
             _ = NSApplication.shared
             let workspace = Workspace()
-            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 320, height: 240),
-                                  styleMask: .titled, backing: .buffered, defer: false)
-            workspace.window = window
-            window.collectionBehavior = [.fullScreenPrimary]
-            let original = window.collectionBehavior
+            let image = try Self.image()
+            var first = CaptureTab(image, title: "First")
+            try first.apply(Mark(tool: .crop, start: .zero, end: CGPoint(x: 75, y: 50),
+                                 ink: .gold, width: 4))
+            workspace.add(first)
 
-            workspace.prepareEditorForPresentation(afterCapture: false)
-            XCTAssertEqual(window.collectionBehavior, original)
-            workspace.prepareEditorForPresentation(afterCapture: true)
-            XCTAssertEqual(window.collectionBehavior, original.union(.moveToActiveSpace))
-            workspace.finishEditorMove()
-            XCTAssertEqual(window.collectionBehavior, original)
+            let host = NSHostingView(rootView: WorkspaceView(workspace: workspace))
+            host.sizingOptions = []
+            let editor = EditorWindowController(content: host)
+            workspace.editor = editor
+            defer { editor.window.close() }
+            let original = editor.window
+            let delegate = TestWindowDelegate()
+            original.delegate = delegate
+            let size = original.contentMinSize
+            original.setContentSize(NSSize(width: 920, height: 560))
+            let frame = original.frame
 
-            // A normal reopen must also clear a move if activation was declined.
-            workspace.prepareEditorForPresentation(afterCapture: true)
-            workspace.prepareEditorForPresentation(afterCapture: false)
-            XCTAssertEqual(window.collectionBehavior, original)
+            editor.prepareForScreenshot(fromAnotherSpace: false)
+            XCTAssertTrue(editor.window === original)
+            let next = CaptureTab(image, title: "New screenshot")
+            workspace.add(next)
+            editor.prepareForScreenshot(fromAnotherSpace: true)
 
-            for existing in [NSWindow.CollectionBehavior.canJoinAllSpaces, .moveToActiveSpace] {
-                window.collectionBehavior = existing
-                workspace.prepareEditorForPresentation(afterCapture: true)
-                XCTAssertEqual(window.collectionBehavior, existing)
-                workspace.finishEditorMove()
-                XCTAssertEqual(window.collectionBehavior, existing)
-            }
+            XCTAssertFalse(editor.window === original)
+            XCTAssertNil(original.delegate)
+            XCTAssertFalse(original.contentView === host)
+            XCTAssertTrue(editor.window.contentView === host)
+            XCTAssertTrue(editor.window.delegate === delegate)
+            XCTAssertEqual(editor.window.frame.size, frame.size)
+            XCTAssertEqual(editor.window.contentMinSize, size)
+            XCTAssertFalse(editor.window.collectionBehavior.contains(.canJoinAllSpaces))
+            XCTAssertEqual(workspace.activeID, next.id)
+            XCTAssertEqual(workspace.tabs.count, 2)
+            workspace.activate(first.id)
+            XCTAssertEqual(workspace.active?.rendered.width, 75)
+            workspace.undo()
+            XCTAssertEqual(workspace.active?.rendered.width, 160)
+        }
+    }
+
+    func testEditorAlreadyOnEverySpaceKeepsItsWindow() async {
+        await MainActor.run {
+            _ = NSApplication.shared
+            let editor = EditorWindowController(content: NSView())
+            let original = editor.window
+            defer { editor.window.close() }
+            original.collectionBehavior = [.canJoinAllSpaces]
+            editor.prepareForScreenshot(fromAnotherSpace: true)
+            XCTAssertTrue(editor.window === original)
         }
     }
 
@@ -125,3 +151,5 @@ final class WorkspaceTests: XCTestCase {
         }
     }
 }
+
+private final class TestWindowDelegate: NSObject, NSWindowDelegate {}

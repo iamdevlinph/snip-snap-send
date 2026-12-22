@@ -134,7 +134,11 @@ extension FrozenTests {
             _ = NSApplication.shared
             let size = CGSize(width: 100, height: 100)
             let frame = CGRect(origin: .zero, size: size)
-            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            let window = CaptureWindow(frame: frame)
+            XCTAssertTrue(window.styleMask.contains(.nonactivatingPanel))
+            XCTAssertTrue(window.canBecomeKey)
+            XCTAssertFalse(window.canBecomeMain)
+            XCTAssertFalse(window.hidesOnDeactivate)
             defer { NSCursor.setHiddenUntilMouseMoves(false); window.contentView = nil }
             let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
             let bitmap = try XCTUnwrap(CGContext(data: nil, width: 200, height: 200, bitsPerComponent: 8,
@@ -166,6 +170,8 @@ extension FrozenTests {
                         if case .color(let value) = result { values.append(value) }
                     }
                     window.contentView = view
+                    XCTAssertTrue(view.needsPanelToBecomeKey)
+                    XCTAssertTrue(window.makeFirstResponder(view))
                     view.mouseMoved(with: mouse)
                     let isDefault = shortcut == CaptureBindings.defaultCopy
                     XCTAssertFalse(view.handleKey(isDefault ? custom : copy))

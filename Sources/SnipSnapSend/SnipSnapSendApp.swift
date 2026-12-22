@@ -20,7 +20,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     // The preview process uses isolated preferences and its own workspace.
     private lazy var workspace = Workspace()
     private lazy var hotKeys = CaptureHotKeys()
-    private var window: NSWindow?
+    private var editor: EditorWindowController?
+    private var window: NSWindow? { editor?.window }
     private var settings: NSWindow?
     private var statusItem: NSStatusItem?
     private weak var delayItem: NSMenuItem?
@@ -40,21 +41,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             PreviewCapture.run(directory: URL(fileURLWithPath: arguments[2], isDirectory: true))
             return
         }
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 730),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                              backing: .buffered, defer: false)
-        self.window = window
-        workspace.window = window
-        window.delegate = self
-        window.title = "Snip Snap Send"
-        window.isReleasedWhenClosed = false
-        window.tabbingMode = .disallowed
         let host = NSHostingView(rootView: WorkspaceView(workspace: workspace))
         host.sizingOptions = []
-        window.contentView = host
-        window.contentMinSize = NSSize(width: 900, height: 550)
-        window.setContentSize(NSSize(width: 1120, height: 730))
-        window.center()
+        let editor = EditorWindowController(content: host)
+        editor.window.delegate = self
+        self.editor = editor
+        workspace.editor = editor
 
         // Local development builds omit both the feed and the signing key.
         let info = Bundle.main.infoDictionary
@@ -223,12 +215,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     func windowDidResignKey(_ notification: Notification) { routeEditActions(toEditor: false) }
-    func windowDidBecomeKey(_ notification: Notification) {
-        if let sender = notification.object as? NSWindow, sender === window {
-            workspace.finishEditorMove()
-        }
-        refreshEditActions()
-    }
+    func windowDidBecomeKey(_ notification: Notification) { refreshEditActions() }
     func menuNeedsUpdate(_ menu: NSMenu) {
         if menu === statusItem?.menu {
             menu.item(withTag: Command.cancelCountdown.rawValue)?.isHidden = workspace.countdown == nil
