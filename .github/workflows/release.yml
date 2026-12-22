@@ -1,0 +1,68 @@
+name: Release Snip Snap Send
+
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: snip-snap-send-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' && github.repository == 'iamdevlinph/snip-snap-send'
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate the version and release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source Support/build.sh
+          version="$(snip_snap_send_version)"
+          test -s RELEASE_NOTES.md
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release v$version already exists. Use a new version for a new build."
+            exit 1
+          fi
+          if git show-ref --verify --quiet "refs/tags/v$version" && [[ "$(git rev-list -1 "refs/tags/v$version")" != "$GITHUB_SHA" ]]; then
+            echo "::error::The tag v$version already points to another commit."
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Run unit tests
+        run: swift test
+
+      - name: Build and verify the universal DMG and ZIP
+        run: bash package.command
+
+      - name: Publish and verify both downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          image="SnipSnapSend-$VERSION.dmg"
+          archive="SnipSnapSend-$VERSION.zip"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "$tag" "dist/$image" "dist/$archive" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Snip Snap Send $tag" --notes-file RELEASE_NOTES.md
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
+            --pattern "$image" --pattern "$archive" --dir "$RUNNER_TEMP/download"
+          for file in "$image" "$archive"; do
+            cmp "dist/$file" "$RUNNER_TEMP/download/$file"
+            echo "Verified $file"
+          done
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
