@@ -2,6 +2,31 @@ import AppKit
 import Combine
 import UniformTypeIdentifiers
 
+struct CaptureOptions: Equatable {
+    static let delayPresets = [0, 1, 2, 3, 5, 10, 15, 20, 30]
+    var delay = 0
+    var resetDelay: Bool
+    var includePointer: Bool
+
+    init(defaults: UserDefaults) {
+        resetDelay = defaults.object(forKey: "resetDelay") as? Bool ?? true
+        includePointer = defaults.bool(forKey: "includePointer")
+    }
+
+    func save(to defaults: UserDefaults) {
+        defaults.set(resetDelay, forKey: "resetDelay")
+        defaults.set(includePointer, forKey: "includePointer")
+    }
+
+    func waitTime(for mode: FrozenCapture.Mode) -> Int {
+        mode == .color ? 0 : min(30, max(0, delay))
+    }
+
+    mutating func complete(_ outcome: FrozenCapture.Outcome) {
+        if case .screenshot = outcome, resetDelay { delay = 0 }
+    }
+}
+
 @MainActor
 final class Workspace: ObservableObject {
     @Published private(set) var tabs = [CaptureTab]()
@@ -9,11 +34,31 @@ final class Workspace: ObservableObject {
     @Published private(set) var capturing = false
     @Published var request: CombineRequest?
     @Published var notice: String?
-    @Published var autoCopy = UserDefaults.standard.bool(forKey: "copyOnCapture") {
-        didSet { UserDefaults.standard.set(autoCopy, forKey: "copyOnCapture") }
+    private let defaults: UserDefaults
+    @Published var autoCopy: Bool {
+        didSet { defaults.set(autoCopy, forKey: "copyOnCapture") }
     }
     weak var window: NSWindow?
+    @Published var options: CaptureOptions {
+        didSet { options.save(to: defaults) }
+    }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        autoCopy = defaults.bool(forKey: "copyOnCapture")
+        options = CaptureOptions(defaults: defaults)
+    }
+
+    var showHotKeys: (() -> Void)?
+    var onCaptureStart: (() -> Void)?
+    var onCountdown: ((Int?) -> Void)?
+    var onColorCopied: ((String) -> Void)?
+    private(set) var countdown: Int? {
+        didSet { onCountdown?(countdown) }
+    }
+    private var delayTask: Task<Void, Never>?
     private let camera = FrozenCapture()
+    var canRepeat: Bool { camera.canRepeat }
     private var noticeTimer: Task<Void, Never>?
     private var serial = 0
     private var composite = 0
@@ -70,30 +115,76 @@ final class Workspace: ObservableObject {
     func undo() { change { try $0.undo() } }
     func redo() { change { try $0.redo() } }
 
+    func showEditor() {
+        NSApp.unhide(nil)
+        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    func cancelCountdown() {
+        guard countdown != nil else { return }
+        delayTask?.cancel()
+    }
+
     func capture(_ mode: FrozenCapture.Mode) {
-        guard !busy else { return }
+        guard !busy, mode != .repeatLast || canRepeat else { return }
+        let previous = NSWorkspace.shared.frontmostApplication
+        let wasVisible = window?.isVisible == true && window?.isMiniaturized == false && !NSApp.isHidden
         capturing = true
-        window?.orderOut(nil)
-        camera.start(mode) { [weak self] result in
+        onCaptureStart?()
+        if wasVisible { window?.orderOut(nil) }
+
+        // Return to the original app after cancelling or picking a color. A
+        // screenshot always opens its new tab, even with the editor hidden.
+        let finish: (FrozenCapture.Outcome) -> Void = { [weak self] outcome in
             guard let self else { return }
+            self.delayTask = nil
+            self.countdown = nil
+            self.options.complete(outcome)
             self.capturing = false
-            self.window?.makeKeyAndOrderFront(nil)
-            NSApp.activate()
-            switch result {
+            switch outcome {
             case .screenshot(let image, let timestamp):
                 self.serial += 1
                 self.add(CaptureTab(image, title: "Capture \(self.serial)", timestamp: timestamp))
+                self.showEditor()
                 if self.autoCopy { self.copyImage() }
-            case .color(let hex):
-                NSPasteboard.general.clearContents()
-                if NSPasteboard.general.setString(hex, forType: .string) {
-                    self.report("Copied \(hex)")
-                } else {
-                    self.alert("Couldn’t copy the color", "The selected color is \(hex).")
+            case .failure(let message):
+                self.showEditor()
+                self.alert("Screen capture unavailable", message)
+            case .color, .cancelled:
+                if wasVisible { self.window?.orderFront(nil) }
+                if let previous, previous.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+                    previous.activate(options: [])
+                } else if wasVisible { self.showEditor() }
+                if case .color(let hex) = outcome {
+                    NSPasteboard.general.clearContents()
+                    if NSPasteboard.general.setString(hex, forType: .string) {
+                        self.report("Copied \(hex)")
+                        self.onColorCopied?(hex)
+                    } else {
+                        self.showEditor()
+                        self.alert("Couldn’t copy the color", "The selected color is \(hex).")
+                    }
                 }
-            case .cancelled: break
-            case .failure(let message): self.alert("Screen capture unavailable", message)
             }
+        }
+        let seconds = options.waitTime(for: mode)
+        delayTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                if seconds > 0 {
+                    for remaining in stride(from: seconds, through: 1, by: -1) {
+                        self.countdown = remaining
+                        try await Task.sleep(for: .seconds(1))
+                    }
+                }
+                self.countdown = nil
+                // Let the menu close and the status title clear before freezing.
+                try await Task.sleep(for: .milliseconds(150))
+                try Task.checkCancellation()
+                self.camera.start(mode, completion: finish)
+            } catch { finish(.cancelled) }
         }
     }
 

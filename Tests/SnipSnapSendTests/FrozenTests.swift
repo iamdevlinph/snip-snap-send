@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import SnipSnapSend
 
@@ -30,5 +31,148 @@ final class FrozenTests: XCTestCase {
         XCTAssertEqual(fractional.pixel(at: CGPoint(x: 5, y: 6)), CGRect(x: 1, y: 1, width: 1, height: 1))
         XCTAssertEqual(retina.pixel(at: CGPoint(x: -2, y: 610)), CGRect(x: 0, y: 1199, width: 1, height: 1))
         XCTAssertEqual(retina.pixel(at: CGPoint(x: 800, y: 0)), CGRect(x: 1599, y: 0, width: 1, height: 1))
+    }
+    func testRepeatRequiresTheSameDisplayAndBothResolutions() {
+        let points = CGSize(width: 800, height: 600)
+        let pixels = CGSize(width: 1600, height: 1200)
+        let area = FrozenArea(rect: CGRect(x: 7, y: 9, width: 201, height: 151))
+        for selection: FrozenArea? in [nil, area] {
+            let target = FrozenScreenTarget(id: 42, points: points, pixels: pixels, area: selection)
+            XCTAssertTrue(target.matches(id: 42, points: points, pixels: pixels))
+            XCTAssertFalse(target.matches(id: 43, points: points, pixels: pixels))
+            XCTAssertFalse(target.matches(id: 42, points: points, pixels: points))
+            XCTAssertFalse(target.matches(id: 42, points: pixels, pixels: pixels))
+            XCTAssertEqual(target.area, selection)
+        }
+    }
+
+    func testFixedRegionUsesPixelsAndClampsInsteadOfShrinking() {
+        let size = CGSize(width: 801, height: 601)
+        let area = FrozenArea.fixed(center: CGPoint(x: 1598, y: 0), size: size, in: retina.pixels)
+        XCTAssertEqual(area?.rect, CGRect(x: 799, y: 0, width: 801, height: 601))
+        XCTAssertNil(FrozenArea.fixed(center: .zero, size: size, in: retina.bounds.size))
+        XCTAssertTrue(FrozenArea.validSize(width: 1, height: 32768))
+        XCTAssertTrue(FrozenArea.validSize(width: 8000, height: 8000))
+        XCTAssertFalse(FrozenArea.validSize(width: 8001, height: 8000))
+        XCTAssertFalse(FrozenArea.validSize(width: 0, height: 400))
+        XCTAssertFalse(FrozenArea.validSize(width: Int.max, height: Int.max))
+    }
+
+    func testFreehandUsesFreshPixelsAndPreservesTransparentExterior() throws {
+        let bounds = CGRect(x: 0, y: 0, width: 64, height: 64)
+        let region = try XCTUnwrap(FrozenArea.freehand([
+            CGPoint(x: 10, y: 20), CGPoint(x: 42, y: 20), CGPoint(x: 10, y: 52)
+        ]))
+        XCTAssertEqual(region.rect, CGRect(x: 10, y: 20, width: 32, height: 32))
+        XCTAssertNil(FrozenArea.freehand([.zero, CGPoint(x: 1, y: 1), CGPoint(x: 2, y: 2)]))
+        for red: CGFloat in [0, 1] {
+            let context = try XCTUnwrap(CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8,
+                bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.setFillColor(red: red, green: 0, blue: 0, alpha: 1)
+            context.fill(bounds)
+            let frame = try XCTUnwrap(context.makeImage())
+            let result = try XCTUnwrap(region.extract(from: frame))
+            func sample(_ x: Int, _ y: Int) throws -> NSColor {
+                let pixel = try XCTUnwrap(result.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)))
+                return try XCTUnwrap(NSBitmapImageRep(cgImage: pixel).colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB))
+            }
+            XCTAssertEqual(try sample(4, 4).alphaComponent, 1)
+            XCTAssertEqual(try sample(4, 4).redComponent, red, accuracy: 0.05)
+            XCTAssertEqual(try sample(24, 24).alphaComponent, 0)
+        }
+    }
+
+    func testWindowOrderExcludesPanelsTransparentWindowsAndSelf() {
+        func info(_ id: Int, _ pid: Int, layer: Int = 0, opacity: Double = 1) -> [String: Any] {
+            [kCGWindowNumber as String: id, kCGWindowOwnerPID as String: pid,
+             kCGWindowLayer as String: layer, kCGWindowAlpha as String: opacity,
+             kCGWindowBounds as String: ["Width": 640, "Height": 480]]
+        }
+        let targets = FrozenWindowTarget.ordered([
+            info(1, 42), info(2, 11, layer: 3), info(3, 12, opacity: 0),
+            info(80, 15), info(4, 14)
+        ], excluding: 42)
+        XCTAssertEqual(targets, [FrozenWindowTarget(id: 80, pid: 15), FrozenWindowTarget(id: 4, pid: 14)])
+        XCTAssertNotEqual(targets.first, FrozenWindowTarget(id: 80, pid: 14))
+    }
+}
+
+extension FrozenTests {
+    func testArrowKeysStepOneImagePixelAndClampAtEdges() {
+        let origin = CGPoint(x: 20, y: 10)
+        let next = retina.step(from: origin, dx: 1, dy: -1, allowEdge: false)
+        XCTAssertEqual(retina.pixel(at: next).origin, CGPoint(x: 41, y: 19))
+        let end = CGPoint(x: 800, y: 600)
+        XCTAssertEqual(retina.step(from: end, dx: 1, dy: 1, allowEdge: true), end)
+        XCTAssertEqual(retina.step(from: end, dx: 1, dy: 1, allowEdge: false), CGPoint(x: 799.5, y: 599.5))
+        let odd = FrozenGeometry(bounds: CGRect(x: 0, y: 0, width: 700, height: 400),
+                                 pixels: CGSize(width: 992, height: 560))
+        var point = CGPoint.zero
+        for i in 1...500 {
+            point = odd.step(from: point, dx: 1, dy: 1, allowEdge: false)
+            XCTAssertEqual(odd.pixel(at: point).origin, CGPoint(x: i, y: i))
+        }
+    }
+
+    func testLoupeMovesAwayAndPreservesTheCenterPixelAtScreenEdges() {
+        let right = FrozenLoupe.frame(in: retina.bounds, pointer: .zero, previous: nil)
+        let left = FrozenLoupe.frame(in: retina.bounds, pointer: right.origin, previous: right)
+        XCTAssertLessThan(left.maxX, right.minX)
+        XCTAssertEqual(FrozenLoupe.frame(in: retina.bounds, pointer: CGPoint(x: 400, y: 200), previous: left), left)
+        XCTAssertEqual(FrozenLoupe.frame(in: retina.bounds, pointer: left.origin, previous: left), right)
+        let top = FrozenLoupe.sample(pixel: .zero, pixels: retina.pixels, origin: .zero)
+        XCTAssertEqual(top.source, CGRect(x: 0, y: 0, width: 7, height: 7))
+        XCTAssertEqual(top.destination, CGRect(x: 72, y: 72, width: 84, height: 84))
+        let bottom = FrozenLoupe.sample(pixel: CGPoint(x: 1599, y: 1199), pixels: retina.pixels, origin: .zero)
+        XCTAssertEqual(bottom.source, CGRect(x: 1593, y: 1193, width: 7, height: 7))
+        XCTAssertEqual(bottom.destination, CGRect(x: 0, y: 0, width: 84, height: 84))
+    }
+
+    func testCopyShortcutSamplesKeyboardPixelOnlyInsidePicker() async throws {
+        try await MainActor.run {
+            _ = NSApplication.shared
+            let size = CGSize(width: 100, height: 100)
+            let frame = CGRect(origin: .zero, size: size)
+            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            defer { NSCursor.setHiddenUntilMouseMoves(false); window.contentView = nil }
+            let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+            let bitmap = try XCTUnwrap(CGContext(data: nil, width: 200, height: 200, bitsPerComponent: 8,
+                bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            bitmap.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+            bitmap.fill(CGRect(x: 0, y: 0, width: 200, height: 200))
+            bitmap.setFillColor(red: 0, green: 1, blue: 0, alpha: 1)
+            bitmap.fill(CGRect(x: 101, y: 0, width: 1, height: 200))
+            let image = try XCTUnwrap(bitmap.makeImage())
+            let point = CGPoint(x: 50, y: 50)
+            let mouse = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
+            let copy = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: point, modifierFlags: .command,
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "c",
+                charactersIgnoringModifiers: "c", isARepeat: false, keyCode: 8))
+            let arrow = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: point, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "",
+                charactersIgnoringModifiers: "", isARepeat: false, keyCode: 124))
+            let custom = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: point, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: " ",
+                charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
+            let spaceBar = CaptureShortcut(code: 49, modifiers: [], label: "Space")
+            var values: [String] = []
+            for mode in [FrozenCapture.Mode.region, .color] {
+                for shortcut in [CaptureBindings.defaultCopy, spaceBar] {
+                    let view = FrozenView(size: size, image: image, mode: mode, fixed: .zero,
+                                          windows: [], copyShortcut: shortcut) { result in
+                        if case .color(let value) = result { values.append(value) }
+                    }
+                    window.contentView = view
+                    view.mouseMoved(with: mouse)
+                    let isDefault = shortcut == CaptureBindings.defaultCopy
+                    XCTAssertFalse(view.handleKey(isDefault ? custom : copy))
+                    XCTAssertTrue(view.handleKey(arrow))
+                    XCTAssertEqual(view.handleKey(isDefault ? copy : custom), mode == .color)
+                }
+            }
+            XCTAssertEqual(values, ["#00FF00", "#00FF00"])
+        }
     }
 }

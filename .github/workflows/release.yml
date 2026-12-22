@@ -21,17 +21,24 @@ jobs:
        startsWith(github.event.head_commit.message, 'Retry release v'))
     runs-on: macos-15
     timeout-minutes: 15
+    env:
+      SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Validate the version and release notes
+      - name: Validate the version, release notes and signing configuration
         env:
           GH_TOKEN: ${{ github.token }}
+          SIGNING_CONFIGURED: ${{ secrets.SPARKLE_PRIVATE_KEY != '' }}
         run: |
           set -euo pipefail
+          if [[ "$SIGNING_CONFIGURED" != true || -z "$SPARKLE_PUBLIC_KEY" ]]; then
+            echo "::error::Run bash Support/setup-sparkle.sh on the maintainer’s Mac to configure update signing."
+            exit 1
+          fi
           source Support/build.sh
           version="$(python3 .agents/skills/snip-snap-send-release/bump.py --check)"
           test "$(snip_snap_send_version)" = "$version"
@@ -66,26 +73,18 @@ jobs:
       - name: Build and verify the universal DMG and ZIP
         run: bash package.command
 
-      - name: Launch the packaged app and render the sample workflow
+      - name: Launch the packaged app and verify all four sample images
         run: |
           set -euo pipefail
-          app="dist/SnipSnapSend-$VERSION.zip"
-          ditto -x -k "$app" "$RUNNER_TEMP/launch"
-          python3 - <<'PYTHON'
-          import os, subprocess
-          from pathlib import Path
-          root = Path(os.environ["RUNNER_TEMP"])
-          executable = root / "launch/Snip Snap Send.app/Contents/MacOS/SnipSnapSend"
-          output = root / "previews"
-          output.mkdir(exist_ok=True)
-          subprocess.run([str(executable), "--sample-previews", str(output)], timeout=45, check=True)
-          for name in ("Editor", "Combine", "Result"):
-              data = (output / (name + ".png")).read_bytes()
-              assert data.startswith(b"\x89PNG") and len(data) > 10000
-              print(name, len(data), "bytes")
-          PYTHON
+          ditto -x -k "dist/SnipSnapSend-$VERSION.zip" "$RUNNER_TEMP/launch"
+          bash Support/publish-screenshots.sh --render "$RUNNER_TEMP/launch/Snip Snap Send.app"
 
-      - name: Publish and verify both downloads
+      - name: Sign and verify the Sparkle ZIP and appcast
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: bash Support/sign-updates.sh
+
+      - name: Publish and verify the DMG, ZIP and signed appcast
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -94,10 +93,10 @@ jobs:
           image="SnipSnapSend-$VERSION.dmg"
           archive="SnipSnapSend-$VERSION.zip"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
-          gh release create "$tag" "dist/$image" "dist/$archive" --repo "$GITHUB_REPOSITORY" \
+          gh release create "$tag" "dist/$image" "dist/$archive" dist/appcast.xml --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "Snip Snap Send $tag" --notes-file RELEASE_NOTES.md
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,body,assets,url > "$RUNNER_TEMP/release.json"
-          python3 - "$RUNNER_TEMP/release.json" "$tag" "$image" "$archive" <<'PYTHON'
+          python3 - "$RUNNER_TEMP/release.json" "$tag" "$image" "$archive" appcast.xml <<'PYTHON'
           import json, sys
           from pathlib import Path
           path, tag, *files = sys.argv[1:]
@@ -110,12 +109,42 @@ jobs:
           print("Verified release notes and assets at", release["url"])
           PYTHON
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
-            --pattern "$image" --pattern "$archive" --dir "$RUNNER_TEMP/download"
-          for file in "$image" "$archive"; do
+            --pattern "$image" --pattern "$archive" --pattern appcast.xml --dir "$RUNNER_TEMP/download"
+          for file in "$image" "$archive" appcast.xml; do
             cmp "dist/$file" "$RUNNER_TEMP/download/$file"
             echo "Verified $file"
           done
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+
+      - name: Verify public update URLs when accessible
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          visibility="$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)"
+          if [[ "$visibility" != public ]]; then
+            echo "::warning::This repository is not public. The signed files were verified using GitHub authentication. Install the DMG manually until the feed and ZIP are public."
+            exit 0
+          fi
+          # Test the unauthenticated URLs Sparkle will use. The latest redirect
+          # can continue to serve the previous appcast briefly after publishing.
+          verify_public_download() {
+            local file="$1" url="$2" destination="$RUNNER_TEMP/public-$1" delay
+            for delay in 0 2 4 8 16 30; do
+              sleep "$delay"
+              if curl -fsSL --proto '=https' --connect-timeout 8 --max-time 30 "$url" -o "$destination" \
+                && cmp -s "dist/$file" "$destination"; then
+                echo "Verified public download for $file"
+                return 0
+              fi
+            done
+            echo "::error::The public download for $file does not match the release."
+            return 1
+          }
+          releases="https://github.com/$GITHUB_REPOSITORY/releases"
+          verify_public_download appcast.xml "$releases/latest/download/appcast.xml"
+          archive="SnipSnapSend-$VERSION.zip"
+          verify_public_download "$archive" "$releases/download/v$VERSION/$archive"
 
       - name: Update product screenshots using the bundled sample tabs
         env:
@@ -127,22 +156,30 @@ jobs:
       github.ref == 'refs/heads/main' && github.repository == 'iamdevlinph/snip-snap-send' &&
       github.event_name == 'push' && github.event.head_commit.message == 'Refresh sample screenshots'
     runs-on: macos-15
-    timeout-minutes: 6
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
 
-      - name: Refresh screenshots without publishing an app version
+      - name: Run the release helper tests and macOS unit tests
         run: |
           set -euo pipefail
-          echo "VERSION=$(cat VERSION)" >> "$GITHUB_ENV"
-          swift run SnipSnapSend --sample-previews "$RUNNER_TEMP/previews"
-          for screen in Editor Combine Result; do
-            sips -g pixelWidth -g pixelHeight "$RUNNER_TEMP/previews/$screen.png"
-          done
+          python3 .agents/skills/snip-snap-send-release/test_release.py
+          swift test
 
-      - name: Publish the three bundled examples
+      - name: Build the development app with updates disabled
+        run: |
+          set -euo pipefail
+          source Support/build.sh
+          version="$(snip_snap_send_version)"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          bash launch.command --build-only
+
+      - name: Verify the packaged development app and all four sample images
+        run: bash Support/publish-screenshots.sh --render "dist/Snip Snap Send.app"
+
+      - name: Publish only the four bundled examples
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash Support/publish-screenshots.sh

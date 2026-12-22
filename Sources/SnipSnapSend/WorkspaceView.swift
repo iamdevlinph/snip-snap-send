@@ -29,29 +29,46 @@ struct WorkspaceView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Button { workspace.capture(.region) } label: {
                 Label("Capture Region", systemImage: "viewfinder")
             }
             .buttonStyle(.borderedProminent)
             .help("Capture a region of the frozen screen (⇧⌘R)")
-            Button { workspace.capture(.display) } label: {
-                Label("Display", systemImage: "display")
-            }.help("Capture an entire display (⇧⌘D)")
+            Button { workspace.capture(.activeWindow) } label: {
+                Label("Window", systemImage: "macwindow")
+            }
+            .help("Capture the active window")
+            .accessibilityLabel("Capture Active Window")
+            Menu("More") {
+                captureAction(.repeatLast)
+                    .disabled(!workspace.canRepeat)
+                Divider()
+                captureAction(.activeScreen)
+                captureAction(.display)
+                    .help("Capture an entire display (⇧⌘D)")
+                captureAction(.window)
+                Divider()
+                captureAction(.fixed)
+                captureAction(.freehand)
+            }
+            .frame(width: 74)
+            .help("Repeat a capture or choose a screen, window or region")
+            .accessibilityLabel("More capture options")
             Button { workspace.capture(.color) } label: {
                 Label("Pick Color", systemImage: "eyedropper")
-            }.help("Copy the hex value of a pixel (⇧⌘P)")
+            }.help("Open the color picker (⇧⌘P). Click or use the copy shortcut to copy a pixel’s hex value.")
             Divider().frame(height: 21)
             Button(action: workspace.openFiles) { Label("Open", systemImage: "folder") }
                 .help("Open images in new tabs (⌘O)")
             Button(action: workspace.combine) { Label("Combine", systemImage: "rectangle.on.rectangle") }
                 .disabled(workspace.tabs.count < 2)
                 .help("Select two or more images to combine (⌘K)")
-            Spacer(minLength: 4)
-            Button(action: workspace.copyImage) { Label("Copy", systemImage: "doc.on.doc") }
-                .help("Copy this image with edits (⌘C)").disabled(workspace.active == nil)
-            Button(action: workspace.saveActive) { Label("Save", systemImage: "square.and.arrow.down") }
-                .help("Save this image as PNG (⌘S)").disabled(workspace.active == nil)
+            Spacer(minLength: 2)
+            ViewThatFits(in: .horizontal) {
+                exportActions
+                exportActions.labelStyle(.iconOnly)
+            }
             Divider().frame(height: 21)
             Button(action: workspace.deleteAll) { Label("Delete All", systemImage: "trash") }
                 .disabled(workspace.tabs.isEmpty)
@@ -59,6 +76,20 @@ struct WorkspaceView: View {
         }
         .labelStyle(.titleAndIcon)
         .padding(.horizontal, 14).frame(height: 50)
+    }
+
+    private func captureAction(_ mode: FrozenCapture.Mode) -> some View {
+        Button(mode.title) { workspace.capture(mode) }
+    }
+
+    private var exportActions: some View {
+        HStack(spacing: 8) {
+            Button(action: workspace.copyImage) { Label("Copy", systemImage: "doc.on.doc") }
+                .help("Copy this image with edits (⌘C)")
+            Button(action: workspace.saveActive) { Label("Save", systemImage: "square.and.arrow.down") }
+                .help("Save this image as PNG (⌘S)")
+        }
+        .disabled(workspace.active == nil)
     }
 
     private var welcome: some View {
@@ -236,15 +267,44 @@ struct WorkspaceView: View {
         }
     }
 
+    private var delayMenu: some View {
+        Menu {
+            Picker("Delay", selection: $workspace.options.delay) {
+                ForEach(CaptureOptions.delayPresets, id: \.self) { seconds in
+                    Text(seconds == 0 ? "No delay" : "\(seconds) s").tag(seconds)
+                }
+            }
+            .pickerStyle(.inline)
+            Divider()
+            Toggle("Reset delay after capture", isOn: $workspace.options.resetDelay)
+        } label: {
+            Text("Delay \(workspace.options.delay)s").monospacedDigit()
+        }
+        .frame(width: 92)
+        .help("Wait before taking a screenshot. Pick Color always starts immediately.")
+    }
+
     private var footer: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             if let tab = workspace.active {
-                Text("\(tab.rendered.width) × \(tab.rendered.height) px").monospacedDigit()
+                Text("\(tab.rendered.width) × \(tab.rendered.height) px").monospacedDigit().fixedSize()
                 Divider().frame(height: 14)
             }
-            Text(workspace.notice ?? workspace.active?.tool.hint ?? "Ready")
+            let message = workspace.notice ?? workspace.active?.tool.hint ?? "Ready"
+            Text(message)
                 .foregroundStyle(.secondary).lineLimit(1)
-            Spacer()
+                .help(message)
+            Spacer(minLength: 0)
+            Button { workspace.showHotKeys?() } label: {
+                Label("Shortcuts", systemImage: "keyboard")
+            }
+            .labelStyle(.titleAndIcon).fixedSize()
+            .help("Configure shortcuts and fixed region size (⌘,)")
+            delayMenu
+            Toggle("Pointer", isOn: $workspace.options.includePointer)
+                .toggleStyle(.switch).controlSize(.mini).fixedSize()
+                .accessibilityLabel("Include mouse pointer in screenshots")
+                .help("Include the mouse pointer in screenshots")
             Toggle("Copy after capture", isOn: $workspace.autoCopy)
                 .toggleStyle(.switch).controlSize(.mini).fixedSize()
                 .help("Automatically copy new screenshots to the clipboard")

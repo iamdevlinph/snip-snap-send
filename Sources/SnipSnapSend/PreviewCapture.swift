@@ -5,15 +5,15 @@ import SwiftUI
 /// the clipboard, a screen recording, or an image from the user's workspace.
 @MainActor
 enum PreviewCapture {
-    private enum Scene: String { case editor = "Editor", combine = "Combine", result = "Result" }
+    private enum Scene: String { case editor = "Editor", combine = "Combine", result = "Result", hotkeys = "Hotkeys" }
     private enum Failure: Error { case samples, history, composition, invalidView(String) }
 
-    static func run(workspace: Workspace, directory: URL) {
+    static func run(directory: URL) {
         Task { @MainActor in
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 NSApp.activate()
-                try await makePreviews(workspace, in: directory)
+                try await makePreviews(in: directory)
                 exit(EXIT_SUCCESS)
             } catch {
                 fputs("Sample preview run failed: \(error)\n", stderr)
@@ -22,7 +22,13 @@ enum PreviewCapture {
         }
     }
 
-    private static func makePreviews(_ workspace: Workspace, in directory: URL) async throws {
+    private static func makePreviews(in directory: URL) async throws {
+        // Keep personal shortcuts, region dimensions and capture preferences
+        // out of public screenshots. Never register the preview's shortcuts.
+        let suite = "SnipSnapSend.Preview.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { throw Failure.samples }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let workspace = Workspace(defaults: defaults)
         var tabs = Samples.make()
         guard workspace.tabs.isEmpty, tabs.count == 3, tabs[2].title == "Siquijor" else { throw Failure.samples }
 
@@ -69,12 +75,25 @@ enum PreviewCapture {
         guard workspace.tabs.count == 4, workspace.active?.id == workspace.tabs.last?.id,
               workspace.tabs[2].edits == night.edits else { throw Failure.composition }
         try await capture(WorkspaceView(workspace: workspace), scene: .result, in: directory)
+
+        let shortcuts = CaptureHotKeys(defaults: defaults)
+        try await capture(HotKeySettings(hotKeys: shortcuts), scene: .hotkeys, in: directory)
+        // Export the same labels and bindings shown in the settings preview.
+        // Only the isolated defaults above are used, even on a developer's Mac.
+        let rows = try FrozenCapture.Mode.allCases.map { mode -> [String] in
+            guard let key = shortcuts.bindings[mode] else { throw Failure.samples }
+            return [mode.title, key.display]
+        }
+        guard let copy = shortcuts.bindings.copyColor else { throw Failure.samples }
+        let data = try JSONSerialization.data(withJSONObject: ["global": rows, "copyColor": copy.display],
+                                              options: [.prettyPrinted, .sortedKeys])
+        try data.write(to: directory.appendingPathComponent("Shortcuts.json"), options: .atomic)
     }
 
     private static func capture<Content: View>(_ content: Content, scene: Scene, in directory: URL) async throws {
         // A hosted Mac can have a 1024 × 768 display including its menu bar
         // and Dock. Let the native layout adapt to the content area AppKit grants.
-        let size = CGSize(width: 1000, height: 620)
+        let size = scene == .hotkeys ? HotKeySettings.contentSize : CGSize(width: 1000, height: 620)
         let host = NSHostingView(rootView: content.background(Color(nsColor: .windowBackgroundColor)))
         host.sizingOptions = []
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
@@ -82,6 +101,7 @@ enum PreviewCapture {
                               backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: .aqua)
         window.title = "Snip Snap Send"
+        window.ignoresMouseEvents = true
         window.contentView = host
         window.setContentSize(size)
         window.center()
@@ -97,9 +117,11 @@ enum PreviewCapture {
             view.displayIfNeeded()
             print("Capturing \(scene.rawValue) in \(view.bounds)")
             guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds),
-                  bitmap.pixelsWide >= 900, bitmap.pixelsHigh >= 550 else { continue }
+                  bitmap.pixelsWide >= (scene == .hotkeys ? Int(size.width) : 900),
+                  bitmap.pixelsHigh >= 550 else { continue }
             view.cacheDisplay(in: view.bounds, to: bitmap)
-            guard hasArtwork(bitmap, scene: scene),
+            let rendered = scene == .hotkeys ? hasShortcuts(bitmap) : hasArtwork(bitmap, scene: scene)
+            guard rendered,
                   let png = bitmap.representation(using: .png, properties: [:]) else { continue }
             let file = directory.appendingPathComponent(scene.rawValue + ".png")
             try png.write(to: file, options: .atomic)
@@ -107,6 +129,28 @@ enum PreviewCapture {
             return
         }
         throw Failure.invalidView(scene.rawValue)
+    }
+
+    // In the light appearance, require text on both sides of the shortcut
+    // rows. The heading, borders and fixed-size fields alone cannot pass.
+    private static func hasShortcuts(_ image: NSBitmapImageRep) -> Bool {
+        let width = image.pixelsWide, height = image.pixelsHigh
+        let labels = (width / 16)..<(width / 2)
+        let bindings = (width * 3 / 5)..<(width * 7 / 8)
+        for column in [labels, bindings] {
+            var dark = 0
+            for y in stride(from: height / 3, to: height * 2 / 3, by: 2) {
+                for x in stride(from: column.lowerBound, to: column.upperBound, by: 2) {
+                    if let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                       color.alphaComponent > 0.9, color.brightnessComponent < 0.55 {
+                        dark += 1
+                    }
+                }
+                if dark >= 40 { break }
+            }
+            if dark < 40 { return false }
+        }
+        return true
     }
 
     private static func hasArtwork(_ image: NSBitmapImageRep, scene: Scene) -> Bool {

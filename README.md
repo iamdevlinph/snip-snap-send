@@ -2,24 +2,71 @@
 
 # Snip Snap Send
 
-A native macOS screenshot editor for collecting several captures, marking up each one, and combining the ones you want to share. Works on Apple silicon and Intel Macs running macOS 14 or later.
+Capture a series of screenshots, edit each in its own tab, then combine the ones you want to share. Snip Snap Send runs in the menu bar on Apple silicon and Intel Macs with macOS 14 or later.
 
 [Get the latest release](https://github.com/iamdevlinph/snip-snap-send/releases/latest) · [Product page](https://projects.devlin.ph/apps/snip-snap-send)
 
 ## Install
 
-1. Download **SnipSnapSend-X.Y.Z.dmg** from the latest release and open it.
-2. Drag **Snip Snap Send** to **Applications**. Eject the disk image and launch the app from Applications. The ZIP contains the same app.
-3. Choose **Try combining three sample images** to explore without permissions. For live captures or color picking, grant Screen Recording access when macOS asks. Reopen the app if prompted.
+1. Download **SnipSnapSend-X.Y.Z.dmg** from the latest release and open it. The ZIP contains the same app.
+2. Drag **Snip Snap Send** onto **Applications**, eject the disk image and open the app from Applications.
+3. Choose **Try combining three sample images** to explore the editor without granting permissions. For a capture or a color sample, allow Screen Recording when prompted. Quit and reopen the app if macOS asks.
 
-The app is ad hoc signed and has no Apple notarization. See [Apple’s instructions for opening downloaded apps](https://support.apple.com/102445) if macOS cannot verify the developer. Install new versions by quitting the previous copy and replacing it in Applications.
+**Upgrading from v0.1.0?** Save your work and quit the old copy. Install v0.2.0 or later manually once, choosing **Replace** when Finder asks. This adds Sparkle support for future updates.
 
-## Try the workflow
+The app uses an ad hoc signature and has no Apple notarization. If macOS cannot verify the developer, confirm the download came from this repository and review [Apple’s guidance for opening apps safely](https://support.apple.com/102445). If you trust the download and know it is intact, try opening it once, then use **System Settings → Privacy & Security → Open Anyway**. Stop if macOS reports damage or malware.
 
-1. Open screenshots, paste images or capture a region. Drag over a frozen frame to take a region screenshot. Click the desired screen for a display capture. Esc cancels. A region stays on the screen where the drag started.
-2. Add arrows, boxes, highlights and numbered steps. Choose **Select** to move, resize, recolor or delete marks. Crop or blur a region, or choose **Cover** to put opaque black over sensitive details. Each tab has its own undo history and zoom.
-3. Choose **Combine**. All tabs start checked. Uncheck any you want to leave out, reorder the rest with the arrows and preview them vertically or horizontally. Set the gap, alignment and background. **Create New Tab** adds a flattened snapshot of those edits and leaves every source tab intact.
-4. Copy the current image or save it as a PNG. Tabs and editable annotations live in memory until closed. Exported PNGs contain the visible edits. Save All uses the local capture time in `yyyyMMdd-HHmmss` format and adds a number to avoid overwriting files.
+## Capture from any app
+
+Use the menu bar icon or a global shortcut. Every new screenshot brings the editor forward with a fresh tab active. The red close button hides the editor and keeps your tabs and shortcuts available. Reopen the editor from the menu bar. Save any work you want to keep before quitting.
+
+The defaults use **⌃ Control + ⌥ Option + ⌘ Command** and one letter.
+
+| Action | Shortcut | What happens |
+| --- | --- | --- |
+| Capture Region | ⌃⌥⌘R | Drag a rectangle over the frozen screen. |
+| Repeat Last Capture | ⌃⌥⌘L | Take a fresh screenshot of the previous area, screen or window. |
+| Capture Active Screen | ⌃⌥⌘S | Capture the display under the pointer. |
+| Choose Display | ⌃⌥⌘D | Click the display you want. |
+| Capture Active Window | ⌃⌥⌘W | Capture the frontmost eligible app window. |
+| Pick Color | ⌃⌥⌘P | Use the corner magnifier to choose a pixel. Copy its sRGB hex value with ⌘C, Return or a click. |
+| Choose Window | ⌃⌥⌘O | Click the highlighted window to capture it. |
+| Fixed-Size Region | ⌃⌥⌘F | Position a rectangle and click. The default is 800 × 600 pixels. |
+| Freehand Region | ⌃⌥⌘H | Trace a shape. Pixels outside the shape are transparent. |
+
+In **Pick Color**, the magnifier switches corners to stay out of your way. The arrow keys move the crosshair one image pixel at a time. The picker closes after copying `#RRGGBB` and returns you to your previous app without opening a tab. In **Capture Region**, use the arrows and press Return at each of two opposite corners for a keyboard-only selection.
+
+Press **Esc** to cancel a selection. A region stays on the display where the drag began. If the display layout changes or the previous window closes, choose a fresh capture target.
+
+- **Shortcuts** (⌘,) — Click a binding to record a replacement, press Esc to cancel or use × to clear it. A warning marks an unavailable key. Choose another combination or retry after the other app releases it. The nine capture shortcuts work globally. **Copy Color** applies only inside the picker and accepts a single key such as Space or C. Clearing it keeps click and Return available. **Restore Defaults** resets all ten shortcuts. You can also edit the fixed region’s width and height here.
+- **Delay** — Set 0–30 seconds to give yourself time to open a menu or arrange a window. By default, the delay resets to zero after a successful screenshot. Turn off the reset option to reuse the delay.
+- **Pointer** — Screenshots exclude the pointer by default. Enable it to show where you clicked. Pick Color always samples the image beneath the pointer.
+
+The app registers just the assigned shortcuts globally. Its shortcut recorder listens to local key presses only while you are setting a binding. Keys follow their physical positions if you change keyboard layouts.
+
+## Edit and combine
+
+1. Capture, open or paste images. Each tab keeps its own edits, zoom and undo history.
+2. Draw arrows, boxes, highlights and numbered steps. Use **Select** to move, resize, recolor or delete marks. Crop or blur an area, or use **Cover** to hide sensitive details under opaque black.
+3. Choose **Combine**. All tabs start checked. Uncheck any you want to leave out, reorder the rest with the arrows and preview the result vertically or horizontally. Set the gap, alignment and background.
+4. **Create New Tab** adds a flattened image of the selected tabs with their edits. All originals stay open. Annotate the result, copy it or save a PNG.
+
+Snip Snap Send processes images locally. **Copy after capture** puts the unedited screenshot on the system clipboard when enabled. **Save All** names PNGs from the local capture time in `yyyyMMdd-HHmmss` format and adds a number if a name is taken. **Delete All** offers to save tabs before closing them and leaves existing files alone. Editable annotations live in memory. Exported PNGs contain the visible edits.
+
+| Editor command | Shortcut |
+| --- | --- |
+| Open images / paste into a new tab | ⌘O / ⌘V |
+| Copy image with edits | ⌘C |
+| Save / Save All | ⌘S / ⇧⌘S |
+| Combine | ⌘K |
+| Undo / redo | ⌘Z / ⇧⌘Z |
+| Previous / next tab | ⇧⌘[ / ⇧⌘] |
+| Close tab | ⌘W |
+| Quit | ⌘Q |
+
+## Screenshots
+
+These examples use the built-in sample trip through Cebu, Bohol and Siquijor.
 
 ![Editing a sample screenshot](https://raw.githubusercontent.com/iamdevlinph/snip-snap-send/screenshots/Editor.png)
 
@@ -27,31 +74,21 @@ The app is ad hoc signed and has no Apple notarization. See [Apple’s instructi
 | --- | --- |
 | ![Combine sheet](https://raw.githubusercontent.com/iamdevlinph/snip-snap-send/screenshots/Combine.png) | ![New combined image](https://raw.githubusercontent.com/iamdevlinph/snip-snap-send/screenshots/Result.png) |
 
-The app processes images locally. **Copy after capture** is optional. When enabled, the unedited image goes to your system clipboard immediately after capture. Pick Color copies the sRGB hex value without creating a tab. **Delete All** offers to save the tabs before closing them and leaves existing files alone.
+<img src="https://raw.githubusercontent.com/iamdevlinph/snip-snap-send/screenshots/Hotkeys.png" width="516" alt="Global shortcuts, Copy Color in the picker and fixed region dimensions">
 
-## Keyboard shortcuts
+## Updates
 
-These commands work while Snip Snap Send is active.
+Release builds check daily by default. They use [Sparkle](https://sparkle-project.org/) to verify the signed [update feed](https://github.com/iamdevlinph/snip-snap-send/releases/latest/download/appcast.xml) and ZIP. Use **Check for Updates…** to look for a new version. Save any open work before relaunching.
 
-| Action | Shortcut |
-| --- | --- |
-| Capture region / display | ⇧⌘R / ⇧⌘D |
-| Pick color | ⇧⌘P |
-| Open images / paste as a new tab | ⌘O / ⌘V |
-| Copy image with edits | ⌘C |
-| Save / Save All | ⌘S / ⇧⌘S |
-| Combine | ⌘K |
-| Undo / redo | ⌘Z / ⇧⌘Z |
-| Previous / next tab | ⇧⌘[ / ⇧⌘] |
-| Close tab | ⌘W |
+Automatic updates require public access to both the feed and the update download. While the repository is private, sign in to GitHub with an account that has access and install the latest DMG manually.
 
 ## Develop on a Mac
 
-Use a current Xcode or compatible Command Line Tools with a macOS 14.2 or newer SDK. The Swift package has no external dependencies.
+Use a current Xcode or compatible Command Line Tools with the macOS 14.2 SDK or newer. Swift Package Manager downloads the pinned Sparkle 2.11.0 binary on the first build.
 
 ```sh
 swift test
 bash launch.command
 ```
 
-The launcher creates a locally signed app in `dist/`. Run `bash package.command` to build and verify the universal DMG and ZIP. Import and Combine support images up to 64 megapixels and 32,768 pixels per side. See the [release guide](.agents/skills/snip-snap-send-release/SKILL.md) for versioning and verification.
+The launcher creates a locally signed app in `dist/`. Run `bash package.command` to build and verify the universal DMG and ZIP. Import and Combine support up to 64 megapixels and 32,768 pixels per side. See the [release guide](.agents/skills/snip-snap-send-release/SKILL.md) for signing and publishing, and [third-party notices](THIRDPARTY.md) for licenses.
