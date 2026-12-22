@@ -270,10 +270,12 @@ final class FrozenCapture: NSObject {
                     overlay.makeFirstResponder(view)
                     overlays.append(overlay)
                 }
-                NSApp.activate()
+                // Give activation a target on this desktop before AppKit looks
+                // for the editor on a different Space.
                 for overlay in overlays { overlay.orderFrontRegardless() }
                 let active = overlays.first { $0.frame.contains(NSEvent.mouseLocation) } ?? overlays.first
                 active?.makeKeyAndOrderFront(nil)
+                NSApp.activate()
                 NotificationCenter.default.addObserver(self, selector: #selector(cancelSession(_:)),
                     name: NSApplication.didResignActiveNotification, object: NSApp)
             } catch {

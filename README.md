@@ -18,7 +18,7 @@ The app uses an ad hoc signature and has no Apple notarization. If macOS cannot 
 
 ## Capture from any app
 
-Use the menu bar icon or a global shortcut. Every new screenshot brings the editor forward with a fresh tab active. The red close button hides the editor and keeps your tabs and shortcuts available. Reopen the editor from the menu bar. Save any work you want to keep before quitting.
+Use the menu bar icon or a global shortcut. On standard macOS desktops, each screenshot brings the existing editor to your current desktop with a fresh tab active. Cancelling a selection or picking a color leaves the editor on its original desktop. The red close button hides the editor and keeps your tabs and shortcuts available. Reopen the editor from the menu bar. Save any work you want to keep before quitting.
 
 The defaults use **⌃ Control + ⌥ Option + ⌘ Command** and one letter.
 

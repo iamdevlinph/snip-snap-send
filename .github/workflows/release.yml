@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: snip-snap-send-release
-  cancel-in-progress: ${{ github.event.before == 'a1a654816569239c807f6a41784c1b4997679fc2' && github.event.head_commit.message == 'Retry release v0.2.2' }}
+  cancel-in-progress: false
 
 jobs:
   release:

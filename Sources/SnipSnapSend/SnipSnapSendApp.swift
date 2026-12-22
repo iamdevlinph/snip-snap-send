@@ -223,7 +223,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     func windowDidResignKey(_ notification: Notification) { routeEditActions(toEditor: false) }
-    func windowDidBecomeKey(_ notification: Notification) { refreshEditActions() }
+    func windowDidBecomeKey(_ notification: Notification) {
+        if let sender = notification.object as? NSWindow, sender === window {
+            workspace.finishEditorMove()
+        }
+        refreshEditActions()
+    }
     func menuNeedsUpdate(_ menu: NSMenu) {
         if menu === statusItem?.menu {
             menu.item(withTag: Command.cancelCountdown.rawValue)?.isHidden = workspace.countdown == nil

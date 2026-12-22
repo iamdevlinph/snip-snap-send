@@ -3,6 +3,38 @@ import AppKit
 @testable import SnipSnapSend
 
 final class WorkspaceTests: XCTestCase {
+    func testOnlyScreenshotPresentationFollowsTheActiveSpace() async {
+        await MainActor.run {
+            _ = NSApplication.shared
+            let workspace = Workspace()
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 320, height: 240),
+                                  styleMask: .titled, backing: .buffered, defer: false)
+            workspace.window = window
+            window.collectionBehavior = [.fullScreenPrimary]
+            let original = window.collectionBehavior
+
+            workspace.prepareEditorForPresentation(afterCapture: false)
+            XCTAssertEqual(window.collectionBehavior, original)
+            workspace.prepareEditorForPresentation(afterCapture: true)
+            XCTAssertEqual(window.collectionBehavior, original.union(.moveToActiveSpace))
+            workspace.finishEditorMove()
+            XCTAssertEqual(window.collectionBehavior, original)
+
+            // A normal reopen must also clear a move if activation was declined.
+            workspace.prepareEditorForPresentation(afterCapture: true)
+            workspace.prepareEditorForPresentation(afterCapture: false)
+            XCTAssertEqual(window.collectionBehavior, original)
+
+            for existing in [NSWindow.CollectionBehavior.canJoinAllSpaces, .moveToActiveSpace] {
+                window.collectionBehavior = existing
+                workspace.prepareEditorForPresentation(afterCapture: true)
+                XCTAssertEqual(window.collectionBehavior, existing)
+                workspace.finishEditorMove()
+                XCTAssertEqual(window.collectionBehavior, existing)
+            }
+        }
+    }
+
     func testSettingsPreserveCopyAfterCaptureAcrossRelaunchAndShortcutReset() async throws {
         try await MainActor.run {
             let suite = "SnipSnapSend.Settings.\(UUID().uuidString)"
