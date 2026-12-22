@@ -154,10 +154,8 @@ jobs:
   screenshots:
     if: >-
       github.ref == 'refs/heads/main' && github.repository == 'iamdevlinph/snip-snap-send' &&
-      github.event_name == 'push' &&
-      (github.event.head_commit.message == 'Refresh sample screenshots' ||
-       github.event.head_commit.message == 'Verify app without publishing')
-    runs-on: macos-26-intel
+      github.event_name == 'push' && github.event.head_commit.message == 'Refresh sample screenshots'
+    runs-on: macos-26
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -182,7 +180,6 @@ jobs:
         run: bash Support/publish-screenshots.sh --render "dist/Snip Snap Send.app"
 
       - name: Publish only the four bundled examples
-        if: github.event.head_commit.message == 'Refresh sample screenshots'
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash Support/publish-screenshots.sh
