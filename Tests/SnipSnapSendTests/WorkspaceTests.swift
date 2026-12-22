@@ -3,6 +3,25 @@ import AppKit
 @testable import SnipSnapSend
 
 final class WorkspaceTests: XCTestCase {
+    func testSettingsPreserveCopyAfterCaptureAcrossRelaunchAndShortcutReset() async throws {
+        try await MainActor.run {
+            let suite = "SnipSnapSend.Settings.\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            XCTAssertFalse(Workspace(defaults: defaults).autoCopy)
+            defaults.set(true, forKey: "copyOnCapture") // Existing v0.2.0 preference
+            let workspace = Workspace(defaults: defaults)
+            XCTAssertTrue(workspace.autoCopy)
+            let hotKeys = CaptureHotKeys(defaults: defaults)
+            let settings = CaptureSettingsView(hotKeys: hotKeys, workspace: workspace)
+            hotKeys.reset()
+            XCTAssertTrue(Workspace(defaults: defaults).autoCopy)
+            settings.workspace.autoCopy = false
+            XCTAssertFalse(workspace.autoCopy)
+            XCTAssertFalse(Workspace(defaults: defaults).autoCopy)
+        }
+    }
+
     private static func image() throws -> CGImage {
         let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(CGContext(data: nil, width: 160, height: 100,

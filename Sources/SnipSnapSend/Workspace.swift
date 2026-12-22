@@ -49,7 +49,7 @@ final class Workspace: ObservableObject {
         options = CaptureOptions(defaults: defaults)
     }
 
-    var showHotKeys: (() -> Void)?
+    var showSettings: (() -> Void)?
     var onCaptureStart: (() -> Void)?
     var onCountdown: ((Int?) -> Void)?
     var onColorCopied: ((String) -> Void)?

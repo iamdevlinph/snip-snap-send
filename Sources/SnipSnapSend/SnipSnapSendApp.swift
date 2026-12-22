@@ -70,7 +70,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
         hotKeys.onChange = { [weak self] in self?.refreshStatusShortcuts() }
         hotKeys.start()
-        workspace.showHotKeys = { [weak self] in self?.showShortcuts() }
+        workspace.showSettings = { [weak self] in self?.showSettings() }
         workspace.onCaptureStart = { [weak self] in
             self?.settings?.orderOut(nil)
             self?.confirmation?.cancel()
@@ -120,12 +120,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
     }
 
-    private func showShortcuts() {
+    private func showSettings() {
         guard available else { return }
         if settings == nil {
-            let panel = NSWindow(contentViewController: NSHostingController(rootView: HotKeySettings(hotKeys: hotKeys)))
+            let panel = NSWindow(contentViewController: NSHostingController(rootView: CaptureSettingsView(hotKeys: hotKeys, workspace: workspace)))
             panel.styleMask = [.titled, .closable]
-            panel.title = "Shortcuts"
+            panel.title = "Settings"
             panel.isReleasedWhenClosed = false
             panel.delegate = self
             panel.center()
@@ -139,7 +139,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private enum Command: Int {
         case open = 1, save, saveAll, close, deleteAll, undo, redo, copy, paste, combine
         case next, previous, samples
-        case editor, shortcuts, capture, cancelCountdown, setDelay, resetDelay, pointer
+        case editor, settings, capture, cancelCountdown, setDelay, resetDelay, pointer
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -149,7 +149,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         switch command {
         case .capture:
             return (menuItem.representedObject as? FrozenCapture.Mode) != .repeatLast || workspace.canRepeat
-        case .shortcuts, .editor: return true
+        case .settings, .editor: return true
         case .pointer:
             menuItem.state = workspace.options.includePointer ? .on : .off
             return true
@@ -197,7 +197,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         case .capture:
             if let mode = item.representedObject as? FrozenCapture.Mode { workspace.capture(mode) }
         case .editor: workspace.showEditor()
-        case .shortcuts: showShortcuts()
+        case .settings: showSettings()
         case .cancelCountdown: workspace.cancelCountdown()
         case .setDelay:
             if let seconds = item.representedObject as? Int { workspace.options.delay = seconds }
@@ -272,8 +272,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             let shortcut = hotKeys.label(for: mode)
             item.title = mode.title + (shortcut.map { "    \($0)" } ?? "")
         }
-        menu.item(withTag: Command.shortcuts.rawValue)?.title = hotKeys.failed.isEmpty
-            ? "Shortcuts…" : "Shortcuts… (\(hotKeys.failed.count) unavailable)"
+        menu.item(withTag: Command.settings.rawValue)?.title = hotKeys.failed.isEmpty
+            ? "Settings…" : "Settings… (\(hotKeys.failed.count) unavailable)"
     }
 
     private func installStatusItem() {
@@ -303,7 +303,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         add(menu, .pointer, "Include Mouse Pointer")
         menu.addItem(.separator())
         add(menu, .editor, "Show Editor")
-        add(menu, .shortcuts, "Shortcuts…")
+        add(menu, .settings, "Settings…")
         addUpdateItem(to: menu)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Snip Snap Send", action: #selector(NSApplication.terminate(_:)),
@@ -322,7 +322,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         app.addItem(withTitle: "About Snip Snap Send", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         addUpdateItem(to: app)
         app.addItem(.separator())
-        add(app, .shortcuts, "Shortcuts…", ",")
+        add(app, .settings, "Settings…", ",")
         app.addItem(.separator())
         let services = NSMenu(title: "Services")
         app.addItem(withTitle: "Services", action: nil, keyEquivalent: "").submenu = services

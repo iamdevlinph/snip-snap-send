@@ -295,19 +295,16 @@ struct WorkspaceView: View {
                 .foregroundStyle(.secondary).lineLimit(1)
                 .help(message)
             Spacer(minLength: 0)
-            Button { workspace.showHotKeys?() } label: {
-                Label("Shortcuts", systemImage: "keyboard")
+            Button { workspace.showSettings?() } label: {
+                Label("Settings", systemImage: "gearshape")
             }
             .labelStyle(.titleAndIcon).fixedSize()
-            .help("Configure shortcuts and fixed region size (⌘,)")
+            .help("Set clipboard behavior, shortcuts and fixed region size (⌘,)")
             delayMenu
             Toggle("Pointer", isOn: $workspace.options.includePointer)
                 .toggleStyle(.switch).controlSize(.mini).fixedSize()
                 .accessibilityLabel("Include mouse pointer in screenshots")
                 .help("Include the mouse pointer in screenshots")
-            Toggle("Copy after capture", isOn: $workspace.autoCopy)
-                .toggleStyle(.switch).controlSize(.mini).fixedSize()
-                .help("Automatically copy new screenshots to the clipboard")
             if let tab = workspace.active {
                 Divider().frame(height: 14)
                 Menu {

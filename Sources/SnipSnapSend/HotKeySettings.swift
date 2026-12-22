@@ -20,15 +20,17 @@ struct CaptureDimensions: Equatable {
 }
 
 @MainActor
-struct HotKeySettings: View {
-    static let contentSize = CGSize(width: 516, height: 604)
+struct CaptureSettingsView: View {
+    static let contentSize = CGSize(width: 516, height: 628)
     @ObservedObject var hotKeys: CaptureHotKeys
+    @ObservedObject var workspace: Workspace
     @State private var width: String
     @State private var height: String
     @FocusState private var editingSize: Bool
 
-    init(hotKeys: CaptureHotKeys) {
+    init(hotKeys: CaptureHotKeys, workspace: Workspace) {
         self.hotKeys = hotKeys
+        self.workspace = workspace
         _width = State(initialValue: String(hotKeys.defaults.object(forKey: "fixedWidth") as? Int ?? 800))
         _height = State(initialValue: String(hotKeys.defaults.object(forKey: "fixedHeight") as? Int ?? 600))
     }
@@ -36,11 +38,23 @@ struct HotKeySettings: View {
     private var dimensions: CaptureDimensions? { CaptureDimensions(width, height) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Copy after capture").font(.headline)
+                    Text("Automatically copy each new screenshot to the clipboard.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Toggle("Copy after capture", isOn: $workspace.autoCopy)
+                    .labelsHidden().toggleStyle(.switch)
+                    .accessibilityHint("Copies new screenshots to the clipboard.")
+            }
+            Divider().padding(.vertical, 3)
             HStack {
                 Label("Keyboard shortcuts", systemImage: "keyboard").font(.headline)
                 Spacer()
-                Button("Restore Defaults") { hotKeys.reset() }
+                Button("Reset Shortcuts") { hotKeys.reset() }
                     .disabled(hotKeys.isRecording)
                     .controlSize(.small)
             }
@@ -50,7 +64,7 @@ struct HotKeySettings: View {
                 VStack(spacing: 0) {
                     ForEach(FrozenCapture.Mode.allCases) { mode in
                         if mode != FrozenCapture.Mode.allCases.first { Divider() }
-                        row(.global(mode)).frame(height: 35)
+                        row(.global(mode)).frame(height: 34)
                     }
                 }
                 .padding(.horizontal, 6)

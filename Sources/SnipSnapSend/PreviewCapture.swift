@@ -77,7 +77,8 @@ enum PreviewCapture {
         try await capture(WorkspaceView(workspace: workspace), scene: .result, in: directory)
 
         let shortcuts = CaptureHotKeys(defaults: defaults)
-        try await capture(HotKeySettings(hotKeys: shortcuts), scene: .hotkeys, in: directory)
+        let settings = CaptureSettingsView(hotKeys: shortcuts, workspace: workspace)
+        try await capture(settings, scene: .hotkeys, in: directory)
         // Export the same labels and bindings shown in the settings preview.
         // Only the isolated defaults above are used, even on a developer's Mac.
         let rows = try FrozenCapture.Mode.allCases.map { mode -> [String] in
@@ -93,7 +94,7 @@ enum PreviewCapture {
     private static func capture<Content: View>(_ content: Content, scene: Scene, in directory: URL) async throws {
         // A hosted Mac can have a 1024 × 768 display including its menu bar
         // and Dock. Let the native layout adapt to the content area AppKit grants.
-        let size = scene == .hotkeys ? HotKeySettings.contentSize : CGSize(width: 1000, height: 620)
+        let size = scene == .hotkeys ? CaptureSettingsView.contentSize : CGSize(width: 1000, height: 620)
         let host = NSHostingView(rootView: content.background(Color(nsColor: .windowBackgroundColor)))
         host.sizingOptions = []
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),

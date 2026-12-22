@@ -38,7 +38,7 @@ In **Pick Color**, the magnifier switches corners to stay out of your way. The a
 
 Press **Esc** to cancel a selection. A region stays on the display where the drag began. If the display layout changes or the previous window closes, choose a fresh capture target.
 
-- **Shortcuts** (⌘,) — Click a binding to record a replacement, press Esc to cancel or use × to clear it. A warning marks an unavailable key. Choose another combination or retry after the other app releases it. The nine capture shortcuts work globally. **Copy Color** applies only inside the picker and accepts a single key such as Space or C. Clearing it keeps click and Return available. **Restore Defaults** resets all ten shortcuts. You can also edit the fixed region’s width and height here.
+- **Settings** (⌘,) — Click a binding to record a replacement, press Esc to cancel or use × to clear it. A warning marks an unavailable key. Choose another combination or retry after the other app releases it. The nine capture shortcuts work globally. **Copy Color** applies only inside the picker and accepts a single key such as Space or C. Clearing it keeps click and Return available. **Reset Shortcuts** restores all ten shortcuts and keeps your clipboard preference. You can also edit the fixed region’s width and height here.
 - **Delay** — Set 0–30 seconds to give yourself time to open a menu or arrange a window. By default, the delay resets to zero after a successful screenshot. Turn off the reset option to reuse the delay.
 - **Pointer** — Screenshots exclude the pointer by default. Enable it to show where you clicked. Pick Color always samples the image beneath the pointer.
 
@@ -51,7 +51,7 @@ The app registers just the assigned shortcuts globally. Its shortcut recorder li
 3. Choose **Combine**. All tabs start checked. Uncheck any you want to leave out, reorder the rest with the arrows and preview the result vertically or horizontally. Set the gap, alignment and background.
 4. **Create New Tab** adds a flattened image of the selected tabs with their edits. All originals stay open. Annotate the result, copy it or save a PNG.
 
-Snip Snap Send processes images locally. **Copy after capture** puts the unedited screenshot on the system clipboard when enabled. **Save All** names PNGs from the local capture time in `yyyyMMdd-HHmmss` format and adds a number if a name is taken. **Delete All** offers to save tabs before closing them and leaves existing files alone. Editable annotations live in memory. Exported PNGs contain the visible edits.
+Snip Snap Send processes images locally. To copy every new screenshot to the clipboard, open **Settings → Copy after capture**. This is off by default. **Save All** names PNGs from the local capture time in `yyyyMMdd-HHmmss` format and adds a number if a name is taken. **Delete All** offers to save tabs before closing them and leaves existing files alone. Editable annotations live in memory. Exported PNGs contain the visible edits.
 
 | Editor command | Shortcut |
 | --- | --- |
@@ -74,7 +74,7 @@ These examples use the built-in sample trip through Cebu, Bohol and Siquijor.
 | --- | --- |
 | ![Combine sheet](https://raw.githubusercontent.com/iamdevlinph/snip-snap-send/screenshots/Combine.png) | ![New combined image](https://raw.githubusercontent.com/iamdevlinph/snip-snap-send/screenshots/Result.png) |
 
-<img src="https://raw.githubusercontent.com/iamdevlinph/snip-snap-send/screenshots/Hotkeys.png" width="516" alt="Global shortcuts, Copy Color in the picker and fixed region dimensions">
+<img src="https://raw.githubusercontent.com/iamdevlinph/snip-snap-send/screenshots/Hotkeys.png" width="516" alt="Settings with Copy after capture, global shortcuts, Copy Color and fixed region dimensions">
 
 ## Updates
 
