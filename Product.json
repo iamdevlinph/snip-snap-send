@@ -1,0 +1,67 @@
+{
+  "version": "0.2.0",
+  "commit": "26aa55c36a297d2e4fc74d1f2198f19e474dba8e",
+  "shortcuts": {
+    "copyColor": "⌘C",
+    "global": [
+      [
+        "Capture Region",
+        "⌃⌥⌘R"
+      ],
+      [
+        "Repeat Last Capture",
+        "⌃⌥⌘L"
+      ],
+      [
+        "Capture Active Screen",
+        "⌃⌥⌘S"
+      ],
+      [
+        "Choose Display",
+        "⌃⌥⌘D"
+      ],
+      [
+        "Capture Active Window",
+        "⌃⌥⌘W"
+      ],
+      [
+        "Pick Color",
+        "⌃⌥⌘P"
+      ],
+      [
+        "Choose Window",
+        "⌃⌥⌘O"
+      ],
+      [
+        "Fixed-Size Region",
+        "⌃⌥⌘F"
+      ],
+      [
+        "Freehand Region",
+        "⌃⌥⌘H"
+      ]
+    ]
+  },
+  "images": {
+    "Editor.png": {
+      "width": 1000,
+      "height": 620,
+      "sha256": "9e8663f1837f2b16b226a3876efebc4a9c61cf4978f7b2611a80a02cc3e67408"
+    },
+    "Combine.png": {
+      "width": 1000,
+      "height": 620,
+      "sha256": "87c279ca29935759211f33cc21384aba1b5a9d3881165288c7ccd96988ca60e6"
+    },
+    "Result.png": {
+      "width": 1000,
+      "height": 620,
+      "sha256": "f5b1282ca437dc0d68dcc1fcc13e18a099d88f95dd6f077b3d1b45e70d0e2479"
+    },
+    "Hotkeys.png": {
+      "width": 516,
+      "height": 604,
+      "sha256": "bfb30ec7efdfa64a6ed9c88454e1322ca72de1fb0ffb2ee19f0f3930a14ec28e"
+    }
+  }
+}
