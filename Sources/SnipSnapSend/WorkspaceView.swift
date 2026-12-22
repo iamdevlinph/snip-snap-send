@@ -10,9 +10,9 @@ struct WorkspaceView: View {
             header
             Divider()
             if let tab = workspace.active {
-                tabs
-                Divider()
                 tools(tab)
+                Divider()
+                tabs
                 Divider()
                 editor(tab)
             } else {
