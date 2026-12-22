@@ -31,7 +31,8 @@ final class HotKeyTests: XCTestCase {
         }
         XCTAssertFalse(allowed(kVK_ANSI_R, []))
         XCTAssertFalse(allowed(kVK_ANSI_R, .shift))
-        XCTAssertFalse(allowed(kVK_ANSI_R, [.command, .shift]))
+        XCTAssertTrue(allowed(kVK_ANSI_R, [.command, .shift]))
+        XCTAssertFalse(allowed(kVK_ANSI_R, .command))
         XCTAssertFalse(allowed(kVK_ANSI_Q, .command))
         XCTAssertFalse(allowed(kVK_ANSI_K, .command))
         XCTAssertFalse(allowed(kVK_ANSI_LeftBracket, [.command, .shift]))
@@ -42,6 +43,20 @@ final class HotKeyTests: XCTestCase {
         XCTAssertTrue(allowed(kVK_ANSI_R, .option))
         XCTAssertTrue(allowed(kVK_F14, []))
         XCTAssertTrue(allowed(kVK_F12, .command))
+    }
+
+    func testEditorRegionShortcutCanBeAssignedGloballyAndRestored() throws {
+        let defaults = try suite()
+        var bindings = CaptureBindings(defaults: defaults)
+        let key = CaptureShortcut(code: kVK_ANSI_R, modifiers: [.command, .shift], label: "R")
+        XCTAssertNil(bindings.conflict(key, for: .global(.region)))
+        XCTAssertEqual(bindings.conflict(key, for: .global(.display)), .global(.region))
+        XCTAssertEqual(bindings.conflict(key, for: .copyColor), .global(.region))
+        bindings.set(key, for: .global(.region))
+        try bindings.save(to: defaults)
+        let restored = CaptureBindings(defaults: defaults)
+        XCTAssertEqual(restored[.region]?.display, "⇧⌘R")
+        XCTAssertEqual(restored[.display], CaptureBindings.standard(.display))
     }
 
     func testPersistenceClearingAndReset() throws {

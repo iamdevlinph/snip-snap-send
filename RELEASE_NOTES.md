@@ -2,10 +2,11 @@
 
 - Open Settings with ⌘, or the gear button in the editor. Copy after capture now lives there alongside keyboard shortcuts and fixed region size.
 - Keep your existing clipboard preference when upgrading or resetting shortcuts. Delay and Pointer remain available in the editor.
+- You can now assign ⇧⌘R to Capture Region in Settings. This takes priority over hard reload in browsers while assigned.
 
 ## Install
 
-Requires macOS 14 or later on Apple silicon or Intel. If you use v0.1.0, save your tabs, quit the old app and replace it manually. While the repository is private, sign in to GitHub to download updates.
+Requires macOS 14 or later on Apple silicon or Intel. If you use v0.1.0, save your tabs, quit the old app and replace it manually.
 
 1. Download **SnipSnapSend-0.2.1.dmg** from Assets and open it.
 2. Drag **Snip Snap Send** onto **Applications**, eject the disk image, then open the app from Applications.

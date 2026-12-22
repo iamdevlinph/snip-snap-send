@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: snip-snap-send-release
-  cancel-in-progress: false
+  # Supersede only the queued original 0.2.1 candidate before it gets a runner.
+  cancel-in-progress: ${{ github.event.before == '679ea1c96baf9e9772f35af849c5747bf19b312a' && github.event.head_commit.message == 'Retry release v0.2.1' }}
 
 jobs:
   release:

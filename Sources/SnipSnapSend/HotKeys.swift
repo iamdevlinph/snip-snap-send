@@ -58,13 +58,17 @@ struct CaptureShortcut: Codable, Equatable {
         self.init(code: code, modifiers: modifiers, label: key)
     }
 
+    var isRegionShortcut: Bool {
+        chord.code == UInt32(kVK_ANSI_R) && chord.modifiers == [.command, .shift]
+    }
+
     var isAllowed: Bool {
         let mods = chord.modifiers
         let code = Int(chord.code)
         let function = Self.specialKeys[code]?.hasPrefix("F") == true
         guard !label.isEmpty, code < 128, code != kVK_Escape,
               mods.subtracting([.command, .shift, .control, .option]).isEmpty else { return false }
-        if function { return true }
+        if function || isRegionShortcut { return true }
         guard !mods.isEmpty, mods != .shift else { return false }
         // Keep common editing, navigation, browser and system shortcuts available.
         if mods == .command || mods == [.command, .shift] {
@@ -164,6 +168,8 @@ struct CaptureBindings {
     }
 
     func conflict(_ key: CaptureShortcut, for action: ShortcutAction) -> ShortcutAction? {
+        // The editor keeps ⇧⌘R for Capture Region even when its global binding is cleared.
+        if key.isRegionShortcut && action != .global(.region) { return .global(.region) }
         if action != .copyColor && copyColor?.chord == key.chord { return .copyColor }
         if let other = Mode.allCases.first(where: { action != .global($0) && self[$0]?.chord == key.chord }) {
             return .global(other)

@@ -42,6 +42,8 @@ Press **Esc** to cancel a selection. A region stays on the display where the dra
 - **Delay** — Set 0–30 seconds to give yourself time to open a menu or arrange a window. By default, the delay resets to zero after a successful screenshot. Turn off the reset option to reuse the delay.
 - **Pointer** — Screenshots exclude the pointer by default. Enable it to show where you clicked. Pick Color always samples the image beneath the pointer.
 
+To use **⇧⌘R** from any app, open **Settings**, click the **Capture Region** shortcut and press **⇧⌘R**. While assigned, this takes priority over browser hard reload.
+
 The app registers just the assigned shortcuts globally. Its shortcut recorder listens to local key presses only while you are setting a binding. Keys follow their physical positions if you change keyboard layouts.
 
 ## Edit and combine
@@ -79,8 +81,6 @@ These examples use the built-in sample trip through Cebu, Bohol and Siquijor.
 ## Updates
 
 Release builds check daily by default. They use [Sparkle](https://sparkle-project.org/) to verify the signed [update feed](https://github.com/iamdevlinph/snip-snap-send/releases/latest/download/appcast.xml) and ZIP. Use **Check for Updates…** to look for a new version. Save any open work before relaunching.
-
-Automatic updates require public access to both the feed and the update download. While the repository is private, sign in to GitHub with an account that has access and install the latest DMG manually.
 
 ## Develop on a Mac
 
