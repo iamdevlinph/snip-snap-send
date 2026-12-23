@@ -21,7 +21,7 @@ struct CaptureDimensions: Equatable {
 
 @MainActor
 struct CaptureSettingsView: View {
-    static let contentSize = CGSize(width: 516, height: 674)
+    static let contentSize = CGSize(width: 516, height: 639)
     @ObservedObject var hotKeys: CaptureHotKeys
     @ObservedObject var workspace: Workspace
     @ObservedObject var loginItem: LoginItem
@@ -98,12 +98,11 @@ struct CaptureSettingsView: View {
                 VStack(spacing: 0) {
                     ForEach(FrozenCapture.Mode.allCases) { mode in
                         if mode != FrozenCapture.Mode.allCases.first { Divider() }
-                        row(.global(mode)).frame(height: 31)
+                        row(mode).frame(height: 31)
                     }
                 }
                 .padding(.horizontal, 6)
             }
-            row(.copyColor).frame(height: 28).padding(.horizontal, 12)
             status.frame(height: 34, alignment: .topLeading)
             Divider()
             HStack(spacing: 8) {
@@ -144,8 +143,6 @@ struct CaptureSettingsView: View {
     @ViewBuilder private var status: some View {
         if let message = hotKeys.notice {
             Label(message, systemImage: "exclamationmark.triangle").font(.callout)
-        } else if hotKeys.recording == .copyColor {
-            Text("Press a key or combination to copy the pixel. Esc cancels.").foregroundStyle(Color.accentColor)
         } else if hotKeys.isRecording {
             Text("Press your new shortcut, or Esc to cancel.").foregroundStyle(Color.accentColor)
         } else if !hotKeys.failed.isEmpty {
@@ -160,17 +157,14 @@ struct CaptureSettingsView: View {
         }
     }
 
-    private func row(_ mode: ShortcutAction) -> some View {
+    private func row(_ mode: FrozenCapture.Mode) -> some View {
         let recording = hotKeys.recording == mode
         let shortcut = hotKeys.bindings[mode]
         let label = recording ? "Press keys…" : (shortcut?.display ?? "Set shortcut")
         return HStack(spacing: 10) {
             Text(mode.title)
-            if mode == .copyColor {
-                Text("In picker only").font(.caption).foregroundStyle(.secondary)
-            }
             Spacer()
-            if case .global(let capture) = mode, hotKeys.failed.contains(capture) {
+            if hotKeys.failed.contains(mode) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                     .accessibilityLabel("Unavailable")

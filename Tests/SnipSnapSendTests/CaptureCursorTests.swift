@@ -16,7 +16,7 @@ final class CaptureCursorTests: XCTestCase {
         bitmap.setFillColor(gray: 0, alpha: 1)
         bitmap.fill(CGRect(origin: .zero, size: size))
         let view = FrozenView(size: size, image: try XCTUnwrap(bitmap.makeImage()), mode: .region,
-                              fixed: .zero, windows: [], copyShortcut: nil) { _ in }
+                              fixed: .zero, windows: []) { _ in }
         panel.contentView = view
         let original = NSCursor.current
         defer {

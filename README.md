@@ -41,7 +41,7 @@ The defaults use **⌃ Control + ⌥ Option + ⌘ Command** and one letter.
 | Capture Active Screen | ⌃⌥⌘S | Capture the display under the pointer. |
 | Choose Display | ⌃⌥⌘D | Click the display you want. |
 | Capture Active Window | ⌃⌥⌘W | Capture the frontmost eligible app window. |
-| Pick Color | ⌃⌥⌘P | Use the corner magnifier to choose a pixel. Copy its sRGB hex value with ⌘C, Return or a click. |
+| Pick Color | ⌃⌥⌘P | Use the corner magnifier to choose a pixel. Press Return (Enter) or click to copy its sRGB hex value. |
 | Choose Window | ⌃⌥⌘O | Click the highlighted window to capture it. |
 | Fixed-Size Region | ⌃⌥⌘F | Position a rectangle and click. The default is 800 × 600 pixels. |
 | Freehand Region | ⌃⌥⌘H | Trace a shape. Pixels outside the shape are transparent. |
@@ -50,7 +50,7 @@ In **Pick Color**, the magnifier switches corners to stay out of your way. The a
 
 Press **Esc** to cancel a selection. A region stays on the display where the drag began. If the display layout changes or the previous window closes, choose a fresh capture target.
 
-- **Settings** (⌘,) — Click a binding to record a replacement, press Esc to cancel or use × to clear it. A warning marks an unavailable key. Choose another combination or retry after the other app releases it. The nine capture shortcuts work globally. **Copy Color** applies only inside the picker and accepts a single key such as Space or C. Clearing it keeps click and Return available. **Reset Shortcuts** restores all ten shortcuts and keeps both capture preferences. You can also edit the fixed region’s width and height here.
+- **Settings** (⌘,) — Click a binding to record a replacement, press Esc to cancel or use × to clear it. A warning marks an unavailable key. Choose another combination or retry after the other app releases it. **Reset Shortcuts** restores all nine global capture shortcuts and leaves your capture preferences unchanged. You can also edit the fixed region’s width and height here.
 - **Delay** — Set 0–30 seconds to give yourself time to open a menu or arrange a window. By default, the delay resets to zero after a successful screenshot. Turn off the reset option to reuse the delay.
 - **Pointer** — Screenshots exclude the pointer by default. Enable it to show where you clicked. Pick Color always samples the image beneath the pointer.
 
@@ -88,7 +88,7 @@ These examples use the built-in sample trip through Cebu, Bohol and Siquijor.
 | --- | --- |
 | ![Combine sheet](https://raw.githubusercontent.com/iamdevlinph/snip-snap-send/screenshots/Combine.png) | ![New combined image](https://raw.githubusercontent.com/iamdevlinph/snip-snap-send/screenshots/Result.png) |
 
-<img src="https://raw.githubusercontent.com/iamdevlinph/snip-snap-send/screenshots/Hotkeys.png" width="516" alt="Settings with Start at login, Copy after capture, Keep working after capture, global shortcuts, Copy Color and fixed region dimensions">
+<img src="https://raw.githubusercontent.com/iamdevlinph/snip-snap-send/screenshots/Hotkeys.png" width="516" alt="Settings with Start at login, Copy after capture, Keep working after capture, global shortcuts and fixed region dimensions">
 
 ## Updates
 

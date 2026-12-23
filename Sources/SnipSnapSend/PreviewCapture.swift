@@ -85,8 +85,8 @@ enum PreviewCapture {
             guard let key = shortcuts.bindings[mode] else { throw Failure.samples }
             return [mode.title, key.display]
         }
-        guard let copy = shortcuts.bindings.copyColor else { throw Failure.samples }
-        let data = try JSONSerialization.data(withJSONObject: ["global": rows, "copyColor": copy.display],
+        // The product page also lists the fixed confirmation key inside the picker.
+        let data = try JSONSerialization.data(withJSONObject: ["global": rows, "copyColor": "Enter"],
                                               options: [.prettyPrinted, .sortedKeys])
         try data.write(to: directory.appendingPathComponent("Shortcuts.json"), options: .atomic)
     }
