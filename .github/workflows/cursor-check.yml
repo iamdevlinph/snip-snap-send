@@ -74,10 +74,13 @@ jobs:
                       panel.contentView = view
                       panel.makeFirstResponder(view)
                       let session = CapturePresentation([panel])
+                      let observer = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: app, queue: nil) { _ in
+                          XCTFail("Unexpected deactivation while selecting")
+                      }
                       pump(0.7)
+                      NotificationCenter.default.removeObserver(observer)
                       print("FOCUS panel", panel.isKeyWindow, panel.isOnActiveSpace, app.isActive, "front", NSWorkspace.shared.frontmostApplication?.localizedName ?? "unknown")
                       print("FOCUS selecting", front(), "local", NSCursor.current.hotSpot, "displayed", NSCursor.currentSystem?.hotSpot ?? .zero)
-                      if front() != ownPID { app.activate(); pump(0.3); print("FOCUS diagnostic retry", front(), NSCursor.currentSystem?.hotSpot ?? .zero); XCTFail("First activation did not take effect") }
                       XCTAssertEqual(front(), ownPID)
                       XCTAssertEqual(NSCursor.currentSystem?.hotSpot, NSCursor.crosshair.hotSpot)
                       XCTAssertTrue(panel.isOnActiveSpace)
