@@ -19,7 +19,7 @@ jobs:
           git diff --check 44981c85191547ba69117af280e7661624f25df9
           git diff --exit-code 44981c85191547ba69117af280e7661624f25df9 -- VERSION RELEASE_NOTES.md
           python3 .agents/skills/snip-snap-send-release/bump.py none
-      - name: Compare panel focus timing with a second application
+      - name: Run all tests on macOS using generated samples
         env:
           NSUnbufferedIO: "YES"
         run: |
@@ -38,47 +38,63 @@ jobs:
           SWIFT
           export CURSOR_TEST_HOST="$RUNNER_TEMP/Other"
           xcrun swiftc "$RUNNER_TEMP/Other.swift" -o "$CURSOR_TEST_HOST"
-          cat > "$RUNNER_TEMP/Timing.swift" <<'SWIFT'
+          cat > Tests/SnipSnapSendTests/BackgroundPresentationTests.swift <<'SWIFT'
           import AppKit
-          final class Panel: NSPanel {
-              override var canBecomeKey: Bool { true }
-              override var canBecomeMain: Bool { false }
-          }
-          let app = NSApplication.shared
-          app.setActivationPolicy(.accessory)
-          app.finishLaunching()
-          let other = Process()
-          other.executableURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["CURSOR_TEST_HOST"]!)
-          try! other.run()
-          func pump(_ secs: Double) { RunLoop.current.run(until: Date().addingTimeInterval(secs)) }
-          func front() -> pid_t { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1 }
-          for _ in 0..<20 { pump(0.1); if front() == other.processIdentifier { break } }
-          let original = NSWorkspace.shared.frontmostApplication!
-          print("MEASURE self", ProcessInfo.processInfo.processIdentifier, "other", other.processIdentifier)
-          for variant in 0..<4 {
-              let panel = Panel(contentRect: NSScreen.main!.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-              panel.hidesOnDeactivate = false
-              panel.level = .screenSaver
-              panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-              panel.orderFrontRegardless()
-              if variant == 1 { app.activate() }
-              panel.makeKeyAndOrderFront(nil)
-              if variant == 0 { app.activate() }
-              if variant == 2 { NSRunningApplication.current.activate(options: []) }
-              if variant == 3 { app.activate(ignoringOtherApps: true) }
-              NSCursor.crosshair.set()
-              let start = Date()
-              for i in 0..<12 {
-                  print("MEASURE", variant, i, Date().timeIntervalSince(start), "visible", panel.isVisible, "key", panel.isKeyWindow, "active", app.isActive, "front",front(), "system",NSCursor.currentSystem?.hotSpot ?? .zero)
-                  if front() == ProcessInfo.processInfo.processIdentifier { break }
-                  if i > 0 && variant == 0 { app.activate(); NSCursor.crosshair.set() }
-                  pump(0.08)
+          import XCTest
+          @testable import SnipSnapSend
+
+          final class BackgroundPresentationTests: XCTestCase {
+              func testActualWindowServerCursorAndFocus() async throws {
+                  try await MainActor.run {
+                      let app = NSApplication.shared
+                      let policy = app.activationPolicy()
+                      app.setActivationPolicy(.accessory)
+                      app.finishLaunching()
+                      defer { app.setActivationPolicy(policy) }
+                      let other = Process()
+                      other.executableURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["CURSOR_TEST_HOST"]!)
+                      try other.run()
+                      defer { if other.isRunning { other.terminate() } }
+                      @MainActor func pump(_ seconds: Double) {
+                          RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+                      }
+                      @MainActor func front() -> pid_t { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1 }
+                      let ownPID = ProcessInfo.processInfo.processIdentifier
+                      for _ in 0..<20 {
+                          pump(0.2)
+                          if front() == other.processIdentifier { break }
+                      }
+                      print("FOCUS before", front(), "expected", other.processIdentifier, "self", ownPID)
+                      XCTAssertEqual(front(), other.processIdentifier)
+                      print("FOCUS other running",other.isRunning,NSWorkspace.shared.frontmostApplication?.localizedName ?? "unknown")
+                      let screen = try XCTUnwrap(NSScreen.main)
+                      let panel = CaptureWindow(frame: screen.frame)
+                      let view = FrozenView(size: screen.frame.size, image: try XCTUnwrap(Samples.make().first?.original),
+                          mode: .region, fixed: .zero, windows: [], copyShortcut: nil) { _ in }
+                      panel.contentView = view
+                      panel.makeFirstResponder(view)
+                      let session = CapturePresentation([panel])
+                      let observer = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: app, queue: nil) { _ in
+                          XCTFail("Unexpected deactivation while selecting")
+                      }
+                      print("FOCUS immediate", front(), "local", NSCursor.current.hotSpot, "displayed", NSCursor.currentSystem?.hotSpot ?? .zero)
+                      pump(0.7)
+                      NotificationCenter.default.removeObserver(observer)
+                      print("FOCUS panel", panel.isKeyWindow, panel.isOnActiveSpace, app.isActive, "front", NSWorkspace.shared.frontmostApplication?.localizedName ?? "unknown")
+                      print("FOCUS selecting", front(), "local", NSCursor.current.hotSpot, "displayed", NSCursor.currentSystem?.hotSpot ?? .zero)
+                      XCTAssertEqual(front(), ownPID)
+                      XCTAssertEqual(NSCursor.currentSystem?.hotSpot, NSCursor.crosshair.hotSpot)
+                      XCTAssertTrue(panel.isOnActiveSpace)
+                      session.end(returnFocus: true)
+                      panel.orderOut(nil)
+                      panel.contentView = nil
+                      panel.close()
+                      pump(0.7)
+                      print("FOCUS after", front(), "displayed", NSCursor.currentSystem?.hotSpot ?? .zero)
+                      XCTAssertEqual(front(), other.processIdentifier)
+                      XCTAssertNotEqual(NSCursor.currentSystem?.hotSpot, NSCursor.crosshair.hotSpot)
+                  }
               }
-              app.yieldActivation(to: original)
-              original.activate(options: [])
-              panel.orderOut(nil)
-              pump(0.45)
           }
-          if other.isRunning { other.terminate() }
           SWIFT
-          xcrun swift "$RUNNER_TEMP/Timing.swift"
+          swift test

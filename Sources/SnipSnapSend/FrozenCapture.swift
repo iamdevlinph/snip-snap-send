@@ -373,7 +373,6 @@ final class FrozenCapture: NSObject {
 final class CapturePresentation {
     private var previousApp: NSRunningApplication?
     private var hidCursor = false
-    private var focusCheck: Timer?
 
     init(_ panels: [CaptureWindow]) {
         let front = NSWorkspace.shared.frontmostApplication
@@ -381,6 +380,7 @@ final class CapturePresentation {
         let mouse = NSEvent.mouseLocation
         guard let active = panels.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? panels.first else { return }
         active.makeKeyAndOrderFront(nil)
+        guard active.isVisible, active.isOnActiveSpace else { return }
         if let front, front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             // Activating with a visible editor on another desktop can pull the
             // user back there. Draw the crosshair on the frozen frame instead.
@@ -390,27 +390,17 @@ final class CapturePresentation {
                 hidCursor = true
                 return
             }
+            // This user-initiated selection needs the system cursor immediately.
+            // On macOS 26 cooperative activate() can leave it owned by the
+            // previous app even when AppKit says this panel is key and active.
             previousApp = front
-            if active.isVisible, active.isOnActiveSpace { NSApp.activate() }
-            // A nonactivating panel can report isKeyWindow and isActive before
-            // WindowServer transfers the cursor. Recheck once after ordering.
-            focusCheck = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: false) { [weak self, weak active] _ in
-                MainActor.assumeIsolated {
-                    guard let active, active.isKeyWindow, active.isVisible, active.isOnActiveSpace,
-                          !active.ignoresMouseEvents, let previous = self?.previousApp,
-                          NSWorkspace.shared.frontmostApplication?.processIdentifier == previous.processIdentifier
-                    else { return }
-                    NSApp.activate()
-                    (active.contentView as? FrozenView)?.setCaptureCursor()
-                }
-            }
+            NSApp.activate(ignoringOtherApps: true)
         }
         // Already inside the panel? AppKit may send no mouse-entered event.
         (active.contentView as? FrozenView)?.setCaptureCursor()
     }
 
     func end(returnFocus: Bool) {
-        focusCheck?.invalidate()
         NSCursor.setHiddenUntilMouseMoves(false)
         if hidCursor { NSCursor.unhide() }
         if NSCursor.current == .crosshair { NSCursor.arrow.set() }
