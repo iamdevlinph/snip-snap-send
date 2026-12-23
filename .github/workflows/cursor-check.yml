@@ -26,9 +26,9 @@ jobs:
               override var needsPanelToBecomeKey: Bool { true }
               override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
           }
-          @MainActor func observe(_ label: String) {
+          func observe(_ label: String) {
               RunLoop.current.run(until: Date().addingTimeInterval(0.3))
-              print("CURSOR", label, "front", NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none", "active", NSApp.isActive, "visible", CGCursorIsVisible(), "local", NSCursor.current.hotSpot, "system", NSCursor.currentSystem?.hotSpot ?? .zero)
+              print("CURSOR", label, "front", NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none", "active", NSApp.isActive, "local", NSCursor.current.hotSpot, "system", NSCursor.currentSystem?.hotSpot ?? .zero)
           }
           let app = NSApplication.shared
           app.setActivationPolicy(.accessory)
@@ -55,6 +55,9 @@ jobs:
           print("CURSOR hide status", code.rawValue)
           observe("CGHide")
           if code == .success { _ = CGDisplayShowCursor(CGMainDisplayID()) }
+          NSCursor.setHiddenUntilMouseMoves(true)
+          observe("hideUntilMouseMoves")
+          NSCursor.setHiddenUntilMouseMoves(false)
           app.activate()
           observe("activate")
           NSCursor.crosshair.set()
