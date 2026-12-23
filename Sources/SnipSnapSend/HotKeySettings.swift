@@ -24,13 +24,15 @@ struct CaptureSettingsView: View {
     static let contentSize = CGSize(width: 516, height: 674)
     @ObservedObject var hotKeys: CaptureHotKeys
     @ObservedObject var workspace: Workspace
+    @ObservedObject var loginItem: LoginItem
     @State private var width: String
     @State private var height: String
     @FocusState private var editingSize: Bool
 
-    init(hotKeys: CaptureHotKeys, workspace: Workspace) {
+    init(hotKeys: CaptureHotKeys, workspace: Workspace, loginItem: LoginItem) {
         self.hotKeys = hotKeys
         self.workspace = workspace
+        self.loginItem = loginItem
         _width = State(initialValue: String(hotKeys.defaults.object(forKey: "fixedWidth") as? Int ?? 800))
         _height = State(initialValue: String(hotKeys.defaults.object(forKey: "fixedHeight") as? Int ?? 600))
     }
@@ -38,7 +40,28 @@ struct CaptureSettingsView: View {
     private var dimensions: CaptureDimensions? { CaptureDimensions(width, height) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Start at login").font(.headline)
+                    if loginItem.requiresApproval && loginItem.error == nil {
+                        Button("Allow in Login Items…", action: loginItem.openLoginItems)
+                            .buttonStyle(.link).font(.callout)
+                    } else if let message = loginItem.message {
+                        Text(message)
+                            .font(.callout).foregroundStyle(.secondary)
+                            .lineLimit(1).help(message)
+                    } else {
+                        Text("Start in the menu bar without opening the editor.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Toggle("Start at login", isOn: Binding(
+                    get: { loginItem.isRegistered }, set: { loginItem.setEnabled($0) }))
+                    .labelsHidden().toggleStyle(.switch)
+                    .accessibilityHint("Starts Snip Snap Send in the menu bar when you sign in.")
+            }
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Copy after capture").font(.headline)
@@ -75,7 +98,7 @@ struct CaptureSettingsView: View {
                 VStack(spacing: 0) {
                     ForEach(FrozenCapture.Mode.allCases) { mode in
                         if mode != FrozenCapture.Mode.allCases.first { Divider() }
-                        row(.global(mode)).frame(height: 34)
+                        row(.global(mode)).frame(height: 31)
                     }
                 }
                 .padding(.horizontal, 6)
@@ -106,8 +129,12 @@ struct CaptureSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .padding(22)
+        .padding(.horizontal, 22)
+        .padding(.vertical, 18)
         .frame(width: Self.contentSize.width, height: Self.contentSize.height, alignment: .topLeading)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            loginItem.refresh()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
             hotKeys.stopRecording()
         }

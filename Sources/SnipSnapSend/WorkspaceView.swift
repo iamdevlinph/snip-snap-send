@@ -95,7 +95,7 @@ struct WorkspaceView: View {
 
     private var welcome: some View {
         VStack(spacing: 15) {
-            Image(nsImage: NSApp.applicationIconImage)
+            Image(nsImage: SnipSnapSendApp.icon)
                 .resizable().scaledToFit().frame(width: 106, height: 106)
             Text("Snip Snap Send").font(.system(size: 27, weight: .bold))
             Text("Take a screenshot, open a file, or paste an image with ⌘V.\nEach image opens in its own editable tab.")

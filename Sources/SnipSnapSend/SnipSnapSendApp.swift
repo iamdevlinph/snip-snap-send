@@ -4,11 +4,20 @@ import SwiftUI
 
 @main
 struct SnipSnapSendApp {
+    // Read the bundled artwork directly. Asking IconServices for the current
+    // process icon can block the main thread before the status item appears.
+    @MainActor static let icon: NSImage = {
+        if let url = Bundle.main.url(forResource: "SnipSnapSend", withExtension: "icns"),
+           let image = NSImage(contentsOf: url) { return image }
+        return NSImage(systemSymbolName: "viewfinder", accessibilityDescription: AboutInfo.name)
+            ?? NSImage(size: NSSize(width: 18, height: 18))
+    }()
+
+
     @MainActor
     static func main() {
         let app = NSApplication.shared
         let delegate = AppDelegate()
-        app.setActivationPolicy(.regular)
         app.delegate = delegate
         // NSApplication holds a weak reference to its delegate.
         withExtendedLifetime(delegate) { app.run() }
@@ -16,12 +25,14 @@ struct SnipSnapSendApp {
 }
 
 @MainActor
-private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation {
     // The preview process uses isolated preferences and its own workspace.
-    private lazy var workspace = Workspace()
-    private lazy var hotKeys = CaptureHotKeys()
+    private let defaults: UserDefaults
+    private(set) lazy var workspace = Workspace(defaults: defaults)
+    private lazy var hotKeys = CaptureHotKeys(defaults: defaults)
+    private let loginItem: LoginItem?
     private var editor: EditorWindowController?
-    private var window: NSWindow? { editor?.window }
+    private var window: NSWindow? { editor?.existingWindow }
     private var settings: NSWindow?
     private var aboutWindow: AboutWindow?
     private var statusItem: NSStatusItem?
@@ -31,7 +42,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var checkingQuit = false
     private var editActions: [(item: NSMenuItem, textAction: Selector)] = []
 
+    init(defaults: UserDefaults = .standard, loginItem: LoginItem? = nil) {
+        self.defaults = defaults
+        self.loginItem = loginItem
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let loginLaunch = LoginItem.wasLaunchedAtLogin(NSAppleEventManager.shared().currentAppleEvent)
         NSWindow.allowsAutomaticWindowTabbing = false
         let arguments = CommandLine.arguments
         if arguments.dropFirst().first == "--sample-previews" {
@@ -39,15 +56,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 fputs("Usage: SnipSnapSend --sample-previews <directory>\n", stderr)
                 exit(2)
             }
+            NSApp.setActivationPolicy(.regular)
             PreviewCapture.run(directory: URL(fileURLWithPath: arguments[2], isDirectory: true))
             return
         }
-        let host = NSHostingView(rootView: WorkspaceView(workspace: workspace))
-        host.sizingOptions = []
-        let editor = EditorWindowController(content: host)
-        editor.window.delegate = self
-        self.editor = editor
-        workspace.editor = editor
 
         // Local development builds omit both the feed and the signing key.
         let info = Bundle.main.infoDictionary
@@ -55,7 +67,6 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
            let feed = info?["SUFeedURL"] as? String, URL(string: feed)?.scheme == "https" {
             updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
         }
-        installMenus()
         installStatusItem()
         hotKeys.onPress = { [weak self] mode in
             guard let self, self.available else { return }
@@ -63,10 +74,20 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
         hotKeys.onChange = { [weak self] in self?.refreshStatusShortcuts() }
         hotKeys.start()
+        configureWindows(launchedAtLogin: loginLaunch)
+    }
+
+    func configureWindows(launchedAtLogin: Bool) {
+        let host = NSHostingView(rootView: WorkspaceView(workspace: workspace))
+        host.sizingOptions = []
+        let editor = EditorWindowController(content: host, delegate: self)
+        self.editor = editor
+        workspace.editor = editor
+        installMenus()
         workspace.showSettings = { [weak self] in self?.showSettings() }
         workspace.onCaptureStart = { [weak self] in
-            self?.settings?.orderOut(nil)
-            self?.aboutWindow?.orderOut(nil)
+            self?.settings?.close()
+            self?.aboutWindow?.close()
             self?.confirmation?.cancel()
             self?.statusItem?.button?.title = ""
         }
@@ -81,7 +102,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 self?.statusItem?.button?.title = ""
             }
         }
-        workspace.showEditor()
+        if launchedAtLogin { NSApp.setActivationPolicy(.accessory) }
+        else { workspace.showEditor() }
     }
 
     private var available: Bool {
@@ -89,10 +111,30 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if sender === settings { hotKeys.stopRecording() }
-        else if !available { return false }
-        sender.orderOut(nil)
-        return false
+        sender !== window || available
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let closing = notification.object as? NSWindow else { return }
+        if closing === settings {
+            hotKeys.stopRecording()
+            settings = nil
+        } else if closing === aboutWindow {
+            aboutWindow = nil
+        } else if closing === window {
+            editor?.willClose(closing)
+        } else { return }
+
+        // Closing the native windows removes their switcher entries. Accessory
+        // mode also removes the placeholder for an app with no open windows.
+        if window == nil && settings == nil && aboutWindow == nil {
+            if NSApp.isActive { NSApp.deactivate() }
+            NSApp.setActivationPolicy(.accessory)
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -117,8 +159,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func showSettings() {
         guard available else { return }
+        NSApp.setActivationPolicy(.regular)
         if settings == nil {
-            let panel = NSWindow(contentViewController: NSHostingController(rootView: CaptureSettingsView(hotKeys: hotKeys, workspace: workspace)))
+            let view = CaptureSettingsView(hotKeys: hotKeys, workspace: workspace, loginItem: loginItem ?? LoginItem())
+            let panel = NSWindow(contentViewController: NSHostingController(rootView: view))
             panel.styleMask = [.titled, .closable]
             panel.title = "Settings"
             panel.isReleasedWhenClosed = false
@@ -134,7 +178,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private enum Command: Int {
         case open = 1, save, saveAll, close, deleteAll, undo, redo, copy, paste, combine
         case next, previous, samples
-        case editor, settings, capture, cancelCountdown, setDelay, resetDelay, pointer, about
+        case editor, settings, capture, cancelCountdown, setDelay, resetDelay, pointer, about, closeToMenuBar
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -145,6 +189,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         case .capture:
             return (menuItem.representedObject as? FrozenCapture.Mode) != .repeatLast || workspace.canRepeat
         case .settings, .editor, .about: return true
+        case .closeToMenuBar: return window != nil || settings != nil || aboutWindow != nil
         case .pointer:
             menuItem.state = workspace.options.includePointer ? .on : .off
             return true
@@ -196,8 +241,18 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         case .settings: showSettings()
         case .about:
             hotKeys.stopRecording()
-            if aboutWindow == nil { aboutWindow = AboutWindow.make() }
+            NSApp.setActivationPolicy(.regular)
+            if aboutWindow == nil {
+                aboutWindow = AboutWindow.make()
+                aboutWindow?.delegate = self
+            }
             aboutWindow?.show()
+        case .closeToMenuBar:
+            // Only the local menu shortcut takes this path. Explicit Quit,
+            // Sparkle relaunches and logout retain the normal save prompt.
+            settings?.close()
+            aboutWindow?.close()
+            window?.close()
         case .cancelCountdown: workspace.cancelCountdown()
         case .setDelay:
             if let seconds = item.representedObject as? Int { workspace.options.delay = seconds }
@@ -279,7 +334,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private func installStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem = item
-        let icon = NSImage(named: NSImage.applicationIconName)?.copy() as? NSImage
+        let icon = SnipSnapSendApp.icon.copy() as? NSImage
         icon?.size = NSSize(width: 18, height: 18)
         item.button?.image = icon
         item.button?.imagePosition = .imageLeft
@@ -308,7 +363,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         addUpdateItem(to: menu)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Snip Snap Send", action: #selector(NSApplication.terminate(_:)),
-                     keyEquivalent: "q").target = NSApp
+                     keyEquivalent: "").target = NSApp
         item.menu = menu
     }
 
@@ -333,7 +388,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                     keyEquivalent: "h").keyEquivalentModifierMask = [.command, .option]
         app.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         app.addItem(.separator())
-        app.addItem(withTitle: "Quit Snip Snap Send", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        add(app, .closeToMenuBar, "Close to Menu Bar", "q")
+        app.addItem(withTitle: "Quit Snip Snap Send", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
 
         let file = submenu("File")
         add(file, .open, "Open Images…", "o")
