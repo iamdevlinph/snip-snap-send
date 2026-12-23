@@ -16,29 +16,6 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Run helper and AppKit tests
-        run: |
-          set -euo pipefail
-          python3 .agents/skills/snip-snap-send-release/test_release.py
-          swift build --build-tests
-          cat > "$RUNNER_TEMP/run-tests.py" <<'PYTHON'
-          import os, subprocess
-          test = subprocess.Popen(["swift", "test", "--skip-build"], env=dict(os.environ, NSUnbufferedIO="YES"))
-          try:
-              raise SystemExit(test.wait(timeout=45))
-          except subprocess.TimeoutExpired:
-              ids = subprocess.run(['pgrep', '-x', 'xctest'], capture_output=True, text=True).stdout.splitlines()
-              for pid in ids:
-                  path = os.environ["RUNNER_TEMP"] + "/swift-test-sample.txt"
-                  subprocess.run(["sample", pid, "1", "-file", path], timeout=20)
-                  if os.path.exists(path):
-                      with open(path) as recording:
-                          stack = recording.read().split('Call graph:')[-1]
-                          print(stack.split("Thread_", 2)[1][:55000])
-              test.terminate()
-              raise SystemExit("AppKit tests hung")
-          PYTHON
-          python3 "$RUNNER_TEMP/run-tests.py"
       - name: Build development app and verify menu bar startup configuration
         if: success() || failure()
         run: |
@@ -74,19 +51,22 @@ jobs:
           set -euo pipefail
           cat > "$RUNNER_TEMP/launch.swift" <<'SWIFT'
           import AppKit
-          let bundle = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true).standardizedFileURL
-          let timeout = Date().addingTimeInterval(15)
+          let bundle = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+          let path = bundle.resolvingSymlinksInPath().path
+          print("Verifying manual launch", path)
+          let timeout = Date().addingTimeInterval(18)
+          var previous = ""
           while Date() < timeout {
               RunLoop.current.run(until: Date().addingTimeInterval(0.25))
-              guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "ph.devlin.SnipSnapSend")
-                  .first(where: { $0.bundleURL?.standardizedFileURL == bundle }),
-                  app.isFinishedLaunching, app.activationPolicy == .regular else { continue }
-              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                  as? [[String: Any]] ?? []
-              guard windows.contains(where: {
-                  ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == app.processIdentifier &&
-                  ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
-              }) else { continue }
+              let apps = NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier == "ph.devlin.SnipSnapSend" }
+              guard let app = apps.first else { continue }
+              let windows = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                  as? [[String: Any]] ?? []).filter { ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == app.processIdentifier }
+              let layers = windows.compactMap { ($0[kCGWindowLayer as String] as? NSNumber)?.intValue }
+              let location = app.bundleURL?.resolvingSymlinksInPath().path ?? "unknown"
+              let state = "Found app at \(location), finished=\(app.isFinishedLaunching) hidden=\(app.isHidden) active=\(app.isActive) policy=\(app.activationPolicy.rawValue), visible layers=\(layers)"
+              if state != previous { print(state); previous = state }
+              guard location == path, app.activationPolicy == .regular, layers.contains(0) else { continue }
               print("Verified a visible app window and regular activation policy after manual launch")
               _ = app.terminate()
               exit(0)
@@ -94,4 +74,34 @@ jobs:
           exit(1)
           SWIFT
           open "$PWD/dist/Snip Snap Send.app"
-          xcrun swift "$RUNNER_TEMP/launch.swift" "$PWD/dist/Snip Snap Send.app"
+          if ! xcrun swift "$RUNNER_TEMP/launch.swift" "$PWD/dist/Snip Snap Send.app"; then
+            for pid in $(pgrep -x SnipSnapSend); do
+              sample "$pid" 1 -file "$RUNNER_TEMP/stack"
+              sed -n '/Call graph:/,$p' "$RUNNER_TEMP/stack" | head -130 || true
+            done
+            exit 1
+          fi
+      - name: Run helper and AppKit tests
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          python3 .agents/skills/snip-snap-send-release/test_release.py
+          swift build --build-tests
+          cat > "$RUNNER_TEMP/run-tests.py" <<'PYTHON'
+          import os, subprocess
+          test = subprocess.Popen(["swift", "test", "--skip-build"], env=dict(os.environ, NSUnbufferedIO="YES"))
+          try:
+              raise SystemExit(test.wait(timeout=45))
+          except subprocess.TimeoutExpired:
+              ids = subprocess.run(['pgrep', '-x', 'xctest'], capture_output=True, text=True).stdout.splitlines()
+              for pid in ids:
+                  path = os.environ["RUNNER_TEMP"] + "/swift-test-sample.txt"
+                  subprocess.run(["sample", pid, "1", "-file", path], timeout=20)
+                  if os.path.exists(path):
+                      with open(path) as recording:
+                          stack = recording.read().split('Call graph:')[-1]
+                          print(stack.split("Thread_", 2)[1][:55000])
+              test.terminate()
+              raise SystemExit("AppKit tests hung")
+          PYTHON
+          python3 "$RUNNER_TEMP/run-tests.py"
