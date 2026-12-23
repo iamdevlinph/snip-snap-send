@@ -44,3 +44,29 @@ jobs:
           }
           SWIFT
           xcrun swift "$RUNNER_TEMP/check.swift" "$RUNNER_TEMP/previews/Hotkeys.png"
+      - name: Confirm manual launch shows the editor in regular app mode
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/launch.swift" <<'SWIFT'
+          import AppKit
+          let bundle = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true).standardizedFileURL
+          let timeout = Date().addingTimeInterval(15)
+          while Date() < timeout {
+              RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+              guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "ph.devlin.SnipSnapSend")
+                  .first(where: { $0.bundleURL?.standardizedFileURL == bundle }),
+                  app.isFinishedLaunching, app.activationPolicy == .regular else { continue }
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                  as? [[String: Any]] ?? []
+              guard windows.contains(where: {
+                  ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == app.processIdentifier &&
+                  ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
+              }) else { continue }
+              print("Verified a visible app window and regular activation policy after manual launch")
+              _ = app.terminate()
+              exit(0)
+          }
+          exit(1)
+          SWIFT
+          open "$PWD/dist/Snip Snap Send.app"
+          xcrun swift "$RUNNER_TEMP/launch.swift" "$PWD/dist/Snip Snap Send.app"

@@ -44,17 +44,21 @@ struct CaptureSettingsView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Start at login").font(.headline)
-                    if loginItem.requiresApproval {
+                    if loginItem.requiresApproval && loginItem.error == nil {
                         Button("Allow in Login Items…", action: loginItem.openLoginItems)
                             .buttonStyle(.link).font(.callout)
-                    } else {
-                        Text(loginItem.message ?? "Start in the menu bar without opening the editor.")
+                    } else if let message = loginItem.message {
+                        Text(message)
                             .font(.callout).foregroundStyle(.secondary)
-                            .lineLimit(1).help(loginItem.message ?? "Sign in to your Mac to start the app.")
+                            .lineLimit(1).help(message)
+                    } else {
+                        Text("Start in the menu bar without opening the editor.")
+                            .font(.callout).foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
-                Toggle("Start at login", isOn: Binding(get: { loginItem.isRegistered }, set: loginItem.setEnabled))
+                Toggle("Start at login", isOn: Binding(
+                    get: { loginItem.isRegistered }, set: { loginItem.setEnabled($0) }))
                     .labelsHidden().toggleStyle(.switch)
                     .accessibilityHint("Starts Snip Snap Send in the menu bar when you sign in.")
             }

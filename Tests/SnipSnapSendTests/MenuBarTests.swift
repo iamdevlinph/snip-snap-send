@@ -83,6 +83,10 @@ final class MenuBarTests: XCTestCase {
             XCTAssertNil(editor.existingWindow)
             XCTAssertEqual(delegate.workspace.activeID, tab.id)
             XCTAssertTrue(try XCTUnwrap(delegate.workspace.active).dirty)
+            delegate.workspace.showEditor()
+            XCTAssertTrue(try XCTUnwrap(editor.existingWindow).isVisible)
+            XCTAssertEqual(delegate.workspace.activeID, tab.id)
+            XCTAssertTrue(try XCTUnwrap(delegate.workspace.active).dirty)
         }
     }
 
