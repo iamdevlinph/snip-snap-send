@@ -1,6 +1,6 @@
 {
-  "version": "0.4.0",
-  "commit": "dc4fce77292643b3293338fe46e88c54aebec687",
+  "version": "0.5.0",
+  "commit": "44981c85191547ba69117af280e7661624f25df9",
   "shortcuts": {
     "copyColor": "⌘C",
     "global": [
@@ -61,7 +61,7 @@
     "Hotkeys.png": {
       "width": 516,
       "height": 674,
-      "sha256": "b47adb0bd05d358dcb246c435b96d65de3131dc32a22a77eec9df1cde86a429f"
+      "sha256": "aa59e877d2574683124011e8e98a7f4a2459cb7af2dc623fc73e77108e5ae26c"
     }
   }
 }
