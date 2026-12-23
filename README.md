@@ -14,7 +14,9 @@ Capture a series of screenshots, edit each in its own tab, then combine the ones
 
 **Upgrading from v0.1.0?** Save your work and quit the old copy. Install v0.2.0 or later manually once, choosing **Replace** when Finder asks. This adds Sparkle support for future updates.
 
-The app uses an ad hoc signature and has no Apple notarization. If macOS cannot verify the developer, confirm the download came from this repository and review [Apple’s guidance for opening apps safely](https://support.apple.com/102445). If you trust the download and know it is intact, try opening it once, then use **System Settings → Privacy & Security → Open Anyway**. Stop if macOS reports damage or malware.
+Starting with v0.4.0, both downloads contain the same app, signed with Developer ID and notarized by Apple. If you upgrade from an earlier release, macOS may ask you to allow Snip Snap Send again in **System Settings → Privacy & Security → Screen & System Audio Recording** (called **Screen Recording** on some versions of macOS).
+
+Choose **About Snip Snap Send** in the menu bar to see the app icon, current version and links to **Project Website**, **GitHub Repository** and [@iamdevlinph](https://github.com/iamdevlinph).
 
 ## Capture from any app
 
@@ -95,7 +97,7 @@ swift test
 bash launch.command
 ```
 
-The launcher creates a locally signed app in `dist/`. Run `bash package.command` to build and verify the universal DMG and ZIP. Import and Combine support up to 64 megapixels and 32,768 pixels per side. See the [release guide](.agents/skills/snip-snap-send-release/SKILL.md) for signing and publishing.
+The launcher creates an app in `dist/`. Run `bash package.command` to build and verify the universal DMG and ZIP. Local builds use ad hoc signing and skip notarization. Import and Combine support up to 64 megapixels and 32,768 pixels per side. See the [release guide](.agents/skills/snip-snap-send-release/SKILL.md) for the `macos-release` environment, Developer ID signing, notarization and Sparkle updates.
 
 ## License
 

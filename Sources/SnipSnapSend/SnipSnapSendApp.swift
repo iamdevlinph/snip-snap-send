@@ -23,6 +23,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var editor: EditorWindowController?
     private var window: NSWindow? { editor?.window }
     private var settings: NSWindow?
+    private var aboutWindow: AboutWindow?
     private var statusItem: NSStatusItem?
     private weak var delayItem: NSMenuItem?
     private var confirmation: Task<Void, Never>?
@@ -65,6 +66,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         workspace.showSettings = { [weak self] in self?.showSettings() }
         workspace.onCaptureStart = { [weak self] in
             self?.settings?.orderOut(nil)
+            self?.aboutWindow?.orderOut(nil)
             self?.confirmation?.cancel()
             self?.statusItem?.button?.title = ""
         }
@@ -132,7 +134,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private enum Command: Int {
         case open = 1, save, saveAll, close, deleteAll, undo, redo, copy, paste, combine
         case next, previous, samples
-        case editor, settings, capture, cancelCountdown, setDelay, resetDelay, pointer
+        case editor, settings, capture, cancelCountdown, setDelay, resetDelay, pointer, about
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -142,7 +144,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         switch command {
         case .capture:
             return (menuItem.representedObject as? FrozenCapture.Mode) != .repeatLast || workspace.canRepeat
-        case .settings, .editor: return true
+        case .settings, .editor, .about: return true
         case .pointer:
             menuItem.state = workspace.options.includePointer ? .on : .off
             return true
@@ -152,7 +154,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         case .resetDelay:
             menuItem.state = workspace.options.resetDelay ? .on : .off
             return true
-        case .close where settings?.isKeyWindow == true:
+        case .close where settings?.isKeyWindow == true || aboutWindow?.isKeyWindow == true:
             menuItem.title = "Close Window"
             return true
         default: break
@@ -178,7 +180,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         case .save: workspace.saveActive()
         case .saveAll: workspace.saveAll()
         case .close:
-            if settings?.isKeyWindow == true { settings?.performClose(item) }
+            if aboutWindow?.isKeyWindow == true { aboutWindow?.performClose(item) }
+            else if settings?.isKeyWindow == true { settings?.performClose(item) }
             else if workspace.active == nil { window?.performClose(item) }
             else { workspace.closeActive() }
         case .deleteAll: workspace.deleteAll()
@@ -191,6 +194,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             if let mode = item.representedObject as? FrozenCapture.Mode { workspace.capture(mode) }
         case .editor: workspace.showEditor()
         case .settings: showSettings()
+        case .about:
+            hotKeys.stopRecording()
+            if aboutWindow == nil { aboutWindow = AboutWindow.make() }
+            aboutWindow?.show()
         case .cancelCountdown: workspace.cancelCountdown()
         case .setDelay:
             if let seconds = item.representedObject as? Int { workspace.options.delay = seconds }
@@ -297,6 +304,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         menu.addItem(.separator())
         add(menu, .editor, "Show Editor")
         add(menu, .settings, "Settings…")
+        add(menu, .about, "About Snip Snap Send")
         addUpdateItem(to: menu)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Snip Snap Send", action: #selector(NSApplication.terminate(_:)),
@@ -312,7 +320,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             return menu
         }
         let app = submenu("Snip Snap Send")
-        app.addItem(withTitle: "About Snip Snap Send", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        add(app, .about, "About Snip Snap Send")
         addUpdateItem(to: app)
         app.addItem(.separator())
         add(app, .settings, "Settings…", ",")

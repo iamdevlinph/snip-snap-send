@@ -9,6 +9,18 @@ Work from the repository root. Keep preparation local unless the user authorizes
 
 ## Update signing
 
+In the repository’s **Settings → Environments**, create `macos-release`, restrict deployments to the `main` branch and add these environment secrets. Check names only with `gh secret list --env macos-release --json name`.
+
+| Secret | Value |
+| --- | --- |
+| `APPLE_CERTIFICATE_BASE64` | Base64 of the password-protected Developer ID Application `.p12` export, including its private key |
+| `APPLE_CERTIFICATE_PASSWORD` | Password used to export the `.p12` |
+| `APPLE_ID` | Apple Account email for notarization |
+| `APPLE_APP_SPECIFIC_PASSWORD` | App-specific password for `notarytool` |
+| `APPLE_TEAM_ID` | Team ID on the Developer ID Application certificate |
+
+Give only the Developer ID signing and notarization step access to Apple credentials. Give only the Sparkle signing step access to the Sparkle private key. Preserve the existing Sparkle key pair across the switch to Developer ID and future certificate renewals. Local builds use ad hoc signing and skip notarization.
+
 Use the GitHub Actions variable `SPARKLE_PUBLIC_KEY` and secret `SPARKLE_PRIVATE_KEY`. Before a publication push, check the configured **names only** in `iamdevlinph/snip-snap-send`. Use `gh variable list --json name` and `gh secret list --json name` from the repository when available. If access is unavailable, confirm setup with the maintainer without requesting any key values.
 
 For initial setup, the maintainer runs `bash Support/setup-sparkle.sh` on their Mac while signed in to GitHub CLI as the repository owner. It creates or reuses the `ph.devlin.SnipSnapSend` signing key in the login Keychain and configures GitHub Actions. Keep an encrypted backup. Never request, log or commit a key value. If a key mismatch occurs, restore the original key before publishing. Installed copies rely on its signature.
@@ -43,7 +55,9 @@ Keep the bundle identifier and feed URL stable. The Swift package uses the Spark
 
 Push ordinary commits with `[skip ci]` separately. Recheck the remote branch before the release. Submit one final commit to `main` with the version and notes, using `Release vX.Y.Z` without a skip marker. The release workflow creates the tag. Avoid independent tag pushes and duplicate runs.
 
-Monitor the single macOS release job. It runs tests, builds both packages, renders sample images and signs the ZIP and feed. Give only the signing step access to the private key. Upload the DMG, ZIP and appcast directly to the release with the job’s GitHub token. Avoid Actions artifacts and caches.
+Monitor the single macOS release job. It runs tests, builds both packages and renders sample images.
+
+Require Developer ID signatures with secure timestamps and hardened runtime for the app and its nested code. Verify Apple accepted both the app and DMG, their stapled tickets validate and Gatekeeper accepts the DMG and the app from each package. Stop on any failure. Only then sign the final ZIP and appcast with the Sparkle private key. Upload the DMG, ZIP and appcast directly to the release with the job’s GitHub token. Avoid Actions artifacts and caches.
 
 Verify each of the following before reporting success.
 
@@ -53,7 +67,7 @@ Verify each of the following before reporting success.
 - For a public repository, check that [the latest update feed](https://github.com/iamdevlinph/snip-snap-send/releases/latest/download/appcast.xml) returns the same signed appcast without authentication. Allow a short delay for GitHub’s latest-release redirect. Verify the ZIP URL works without credentials as well. A private repository requires manual installation through signed-in GitHub until these URLs become public.
 - Inspect `Editor.png`, `Combine.png`, `Result.png` and `Hotkeys.png` on the `screenshots` branch. Keep all previews limited to generated samples and default settings. Run [sync-product-page](../sync-product-page/SKILL.md) with Product.json and the rendered images for this commit. Verify the page and report its status separately.
 
-Link the DMG first. Report the release URL, tested commit, checks and any remaining issue. Explain the ad hoc app signature and lack of Apple notarization. People upgrading from v0.1.0 need a manual installation of v0.2.0 or later once to receive Sparkle updates.
+Link the DMG first. Report the release URL, tested commit, checks and any remaining issue. Upgrading from an ad hoc build to v0.4.0 or later may require granting Screen Recording access again. People upgrading from v0.1.0 need a manual installation of v0.2.0 or later once to receive Sparkle updates.
 
 ## Refresh screenshots only
 

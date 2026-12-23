@@ -20,7 +20,8 @@ jobs:
        startsWith(github.event.head_commit.message, 'Release v') ||
        startsWith(github.event.head_commit.message, 'Retry release v'))
     runs-on: macos-26
-    timeout-minutes: 15
+    environment: macos-release
+    timeout-minutes: 300
     env:
       SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
     steps:
@@ -33,8 +34,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SIGNING_CONFIGURED: ${{ secrets.SPARKLE_PRIVATE_KEY != '' }}
+          APPLE_CONFIGURED: >-
+            ${{ secrets.APPLE_CERTIFICATE_BASE64 != '' &&
+                secrets.APPLE_CERTIFICATE_PASSWORD != '' &&
+                secrets.APPLE_ID != '' &&
+                secrets.APPLE_APP_SPECIFIC_PASSWORD != '' &&
+                secrets.APPLE_TEAM_ID != '' }}
         run: |
           set -euo pipefail
+          if [[ "$APPLE_CONFIGURED" != true ]]; then
+            echo "::error::Configure all five Apple signing and notarization secrets in macos-release before publishing."
+            exit 1
+          fi
           if [[ "$SIGNING_CONFIGURED" != true || -z "$SPARKLE_PUBLIC_KEY" ]]; then
             echo "::error::Run bash Support/setup-sparkle.sh on the maintainer’s Mac to configure update signing."
             exit 1
@@ -72,6 +83,15 @@ jobs:
 
       - name: Build and verify the universal DMG and ZIP
         run: bash package.command
+
+      - name: Sign with Developer ID, notarize and check Gatekeeper
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash Support/signing-helper.sh "Snip Snap Send.app" "dist/SnipSnapSend-$VERSION.zip" "dist/SnipSnapSend-$VERSION.dmg"
 
       - name: Launch the packaged app and verify all four sample images
         run: |
