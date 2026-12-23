@@ -20,11 +20,19 @@ stage=$(mktemp -d "${RUNNER_TEMP:?}/developer-id.XXXXXXXX")
 keychain="$stage/release.keychain-db"
 mountpoint="$stage/mounted"
 mounted=0
+# codesign resolves identities through the user search list even if the key
+# was successfully imported and visible to a keychain-specific lookup.
+original=()
+while IFS= read -r path; do
+    [[ -z $path ]] || original+=("$path")
+done < <(security list-keychains -d user | sed -E 's/^[[:space:]]*"//;s/"[[:space:]]*$//')
+(( ${#original[@]} > 0 )) || fail "Could not read the runner's keychain search list."
 cleanup() {
     local result=$?
     trap - EXIT
     set +e
     if [[ -f "$keychain" ]]; then
+        security list-keychains -d user -s "${original[@]}" || result=1
         security delete-keychain "$keychain" || result=1
     fi
     if (( mounted )); then
@@ -46,28 +54,32 @@ version=$(plutil -extract CFBundleShortVersionString raw "$info")
 binary="Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$info")"
 [[ "$2" == *-"$version".zip && "${2%.zip}" == "${3%.dmg}" && -x "$app/$binary" ]] ||
     fail "Bundle and release filenames disagree."
+echo "Checking the packaged app before signing."
 codesign --verify --deep --strict --all-architectures "$app"
 
-# Target this keychain explicitly throughout. Leave the login keychain intact.
+echo "Creating a temporary signing keychain."
 keychain_password=$(openssl rand -hex 32)
 security create-keychain -p "$keychain_password" "$keychain"
 security set-keychain-settings -lut 21600 "$keychain"
 security unlock-keychain -p "$keychain_password" "$keychain"
+security list-keychains -d user -s "$keychain" "${original[@]}"
+echo "Importing the Developer ID identity."
 printf '%s' "$APPLE_CERTIFICATE_BASE64" | base64 -D > "$stage/signing.p12"
 security import "$stage/signing.p12" -k "$keychain" -f pkcs12 -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
 rm -f "$stage/signing.p12"
 unset APPLE_CERTIFICATE_BASE64 APPLE_CERTIFICATE_PASSWORD
+echo "Configuring private key access for codesign."
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
 unset keychain_password
 identity=$(security find-identity -v -p codesigning "$keychain" |
     awk -v team="($APPLE_TEAM_ID)\"" '/"Developer ID Application: / && $NF == team {print $2}')
 [[ $identity =~ ^[A-Fa-f0-9]{40}$ ]] || fail "Expected one valid Developer ID Application identity for this team."
-xcrun notarytool store-credentials release --keychain "$keychain" --apple-id "$APPLE_ID" \
-    --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" >/dev/null
-unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD
+security find-identity -v -p codesigning | awk -v id="$identity" '$2 == id {found=1} END {exit !found}' ||
+    fail "The imported Developer ID identity is missing from the runner's keychain search list."
 
 sign() {
-    codesign --keychain "$keychain" --force --timestamp --sign "$identity" "$@"
+    echo "Signing ${!#}."
+    codesign --force --timestamp --sign "$identity" "$@"
 }
 
 verify_signature() {
@@ -81,7 +93,9 @@ verify_signature() {
 
 notarize() {
     local id status
-    local auth=(--keychain "$keychain" --keychain-profile release)
+    # The runner is disposable. Avoid a second keychain lookup for notarization.
+    local auth=(--apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD")
+    echo "Sending ${1##*/} to Apple."
     id=$(xcrun notarytool submit "$1" "${auth[@]}" --output-format json | plutil -extract id raw -)
     echo "Submitted ${1##*/} for notarization ($id)."
     # Keep the ID even for a slow submission. Require explicit acceptance.
