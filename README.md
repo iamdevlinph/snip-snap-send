@@ -99,4 +99,8 @@ The launcher creates a locally signed app in `dist/`. Run `bash package.command`
 
 ## License
 
-Snip Snap Send is licensed under the [MIT License](LICENSE). See [third-party notices](THIRDPARTY.md) for QuickSwitch, Sparkle and its bundled components.
+Copyright © 2026 iamdevlinph.
+
+Snip Snap Send is licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`). Each [GitHub release](https://github.com/iamdevlinph/snip-snap-send/releases) includes a source archive for that version.
+
+See [third-party notices](THIRDPARTY.md) for the original QuickSwitch code, Sparkle and its bundled components.

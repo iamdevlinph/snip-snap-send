@@ -2,6 +2,8 @@
 
 Snip Snap Send adapts the shortcut handling in `Sources/SnipSnapSend/HotKeys.swift` and the settings controls in `Sources/SnipSnapSend/HotKeySettings.swift` from [QuickSwitch](https://github.com/iamdevlinph/macos-app-switch). Its release helper and tests in `.agents/skills/snip-snap-send-release` also adapt the corresponding QuickSwitch files.
 
+The adapted code came from the [MIT-licensed version of QuickSwitch](https://github.com/iamdevlinph/macos-app-switch/blob/95357be673afe9945825d2e2fccc6308e6de581a/LICENSE). Its original notice follows.
+
 ```
 MIT License
 
