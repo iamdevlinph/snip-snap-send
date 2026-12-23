@@ -118,6 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // Closing the native windows removes their switcher entries. Accessory
         // mode also removes the placeholder for an app with no open windows.
         if window == nil && settings == nil && aboutWindow == nil {
+            if NSApp.isActive { NSApp.deactivate() }
             NSApp.setActivationPolicy(.accessory)
         }
     }

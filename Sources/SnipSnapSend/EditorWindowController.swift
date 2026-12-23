@@ -81,12 +81,19 @@ final class EditorWindowController {
 
     func presentScreenshot(wasVisibleHere: Bool) -> Bool {
         prepareForScreenshot(wasVisibleHere: wasVisibleHere)
+        let createdForCapture = existingWindow == nil
+        let window = self.window
         // An activation request can switch Spaces. First order the window
         // without activating, then check its actual, visible location.
         if window.styleMask.contains(.fullScreen) && !window.isOnActiveSpace { return false }
         if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         window.orderFrontRegardless()
-        guard window.isVisible, window.isOnActiveSpace else { return false }
+        guard window.isVisible, window.isOnActiveSpace else {
+            // A failed presentation must not leave a new switcher entry. An
+            // existing full-screen editor still belongs to its own desktop.
+            if createdForCapture { window.close() }
+            return false
+        }
         NSApp.setActivationPolicy(.regular)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()

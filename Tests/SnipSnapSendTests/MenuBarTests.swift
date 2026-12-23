@@ -73,7 +73,10 @@ final class MenuBarTests: XCTestCase {
             let visible = NSApp.windows.filter { $0.delegate === delegate && $0.isVisible }
             XCTAssertEqual(visible.count, 3)
             XCTAssertTrue(delegate.validateMenuItem(close))
-            appMenu.performActionForItem(at: appMenu.index(of: close))
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
+                modifierFlags: .command, timestamp: 0, windowNumber: NSApp.keyWindow?.windowNumber ?? 0,
+                context: nil, characters: "q", charactersIgnoringModifiers: "q", isARepeat: false, keyCode: 12))
+            XCTAssertTrue(try XCTUnwrap(NSApp.mainMenu).performKeyEquivalent(with: event))
             XCTAssertTrue(visible.allSatisfy { !$0.isVisible })
             XCTAssertEqual(NSApp.activationPolicy(), .accessory)
             XCTAssertFalse(delegate.validateMenuItem(close))
