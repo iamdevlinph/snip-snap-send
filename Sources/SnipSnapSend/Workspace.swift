@@ -132,6 +132,7 @@ final class Workspace: ObservableObject {
     func capture(_ mode: FrozenCapture.Mode) {
         guard !busy, mode != .repeatLast || canRepeat else { return }
         capturing = true
+        let wasFrontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier
         let hidEditor = editor?.hideForCapture() == true
         onCaptureStart?()
 
@@ -151,9 +152,9 @@ final class Workspace: ObservableObject {
                 self.showEditor()
                 self.alert("Screen capture unavailable", message)
             case .color, .cancelled:
-                // Nonactivating panels leave the previous application in charge.
+                // Do not steal focus back while the previous app is resuming.
                 if hidEditor {
-                    if NSApp.isActive { self.showEditor() }
+                    if wasFrontmost && NSApp.isActive { self.showEditor() }
                     else { self.window?.orderFront(nil) }
                 }
                 if case .color(let hex) = outcome {
@@ -182,7 +183,7 @@ final class Workspace: ObservableObject {
                 // Let the menu close and the status title clear before freezing.
                 try await Task.sleep(for: .milliseconds(150))
                 try Task.checkCancellation()
-                self.camera.start(mode, completion: finish)
+                self.camera.start(mode, keepWorking: self.keepWorkingAfterCapture, completion: finish)
             } catch { finish(.cancelled) }
         }
     }
