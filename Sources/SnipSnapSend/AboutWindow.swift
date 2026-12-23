@@ -1,8 +1,11 @@
 import AppKit
+import Combine
+import Sparkle
 import SwiftUI
 
 enum AboutInfo {
     static let name = "Snip Snap Send"
+    static let updateTitle = "Check for Updates…"
     static let website = URL(string: "https://projects.devlin.ph/apps/snip-snap-send")!
     static let repository = URL(string: "https://github.com/iamdevlinph/snip-snap-send")!
     static let author = URL(string: "https://github.com/iamdevlinph")!
@@ -16,6 +19,9 @@ enum AboutInfo {
 
 @MainActor
 struct AboutView: View {
+    let updater: SPUStandardUpdaterController?
+    @State private var canCheckForUpdates = false
+
     var body: some View {
         VStack(spacing: 16) {
             VStack(spacing: 5) {
@@ -27,6 +33,17 @@ struct AboutView: View {
                     .accessibilityHidden(true)
                 Text(AboutInfo.name).font(.title.bold())
                 Text(AboutInfo.versionLabel()).foregroundStyle(.secondary)
+                if let updater {
+                    Button(AboutInfo.updateTitle) {
+                        guard updater.updater.canCheckForUpdates else { return }
+                        updater.checkForUpdates(nil)
+                    }
+                    .disabled(!canCheckForUpdates)
+                    .onReceive(updater.updater.publisher(for: \.canCheckForUpdates)) {
+                        canCheckForUpdates = $0
+                    }
+                    .padding(.top, 5)
+                }
             }
             Link("@iamdevlinph", destination: AboutInfo.author)
                 .help("View @iamdevlinph on GitHub")
@@ -54,8 +71,8 @@ struct AboutView: View {
 
 @MainActor
 final class AboutWindow: NSWindow {
-    static func make() -> AboutWindow {
-        let view = NSHostingView(rootView: AboutView())
+    static func make(updater: SPUStandardUpdaterController?) -> AboutWindow {
+        let view = NSHostingView(rootView: AboutView(updater: updater))
         let window = AboutWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize),
                                  styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.contentView = view

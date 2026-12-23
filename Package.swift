@@ -20,7 +20,7 @@ let package = Package(
                 .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])
             ]
         ),
-        .testTarget(name: "SnipSnapSendTests", dependencies: ["SnipSnapSend"])
+        .testTarget(name: "SnipSnapSendTests", dependencies: ["SnipSnapSend", "Sparkle"])
     ],
     swiftLanguageVersions: [.v5]
 )

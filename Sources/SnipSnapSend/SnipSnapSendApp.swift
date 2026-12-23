@@ -243,7 +243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             hotKeys.stopRecording()
             NSApp.setActivationPolicy(.regular)
             if aboutWindow == nil {
-                aboutWindow = AboutWindow.make()
+                aboutWindow = AboutWindow.make(updater: updater)
                 aboutWindow?.delegate = self
             }
             aboutWindow?.show()
@@ -306,7 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func addUpdateItem(to menu: NSMenu) {
         guard let updater else { return }
-        menu.addItem(withTitle: "Check for Updates…", action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)),
+        menu.addItem(withTitle: AboutInfo.updateTitle, action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)),
                      keyEquivalent: "").target = updater
     }
 

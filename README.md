@@ -16,7 +16,7 @@ Capture a series of screenshots, edit each in its own tab, then combine the ones
 
 Starting with v0.4.0, both downloads contain the same app, signed with Developer ID and notarized by Apple. If you upgrade from an earlier release, macOS may ask you to allow Snip Snap Send again in **System Settings → Privacy & Security → Screen & System Audio Recording** (called **Screen Recording** on some versions of macOS).
 
-Choose **About Snip Snap Send** in the menu bar to see the app icon, current version and links to **Project Website**, **GitHub Repository** and [@iamdevlinph](https://github.com/iamdevlinph).
+Choose **About Snip Snap Send** from the menu bar icon to see the installed version. Click **Check for Updates…** below the version number to check for a newer release. The About window also links to **Project Website**, **GitHub Repository** and [@iamdevlinph](https://github.com/iamdevlinph).
 
 ## Start at login and stay in the menu bar
 
