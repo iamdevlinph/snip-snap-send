@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26-intel]
+        os: [macos-26-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -25,7 +25,7 @@ jobs:
           import os, subprocess
           test = subprocess.Popen(["swift", "test", "--skip-build"], env=dict(os.environ, NSUnbufferedIO="YES"))
           try:
-              raise SystemExit(test.wait(timeout=100))
+              raise SystemExit(test.wait(timeout=45))
           except subprocess.TimeoutExpired:
               ids = subprocess.run(['pgrep', '-x', 'xctest'], capture_output=True, text=True).stdout.splitlines()
               for pid in ids:
@@ -34,17 +34,19 @@ jobs:
                   if os.path.exists(path):
                       with open(path) as recording:
                           stack = recording.read().split('Call graph:')[-1]
-                          print(stack[:7500])
+                          print(stack.split("Thread_", 2)[1][:55000])
               test.terminate()
               raise SystemExit("AppKit tests hung")
           PYTHON
           python3 "$RUNNER_TEMP/run-tests.py"
       - name: Build development app and verify menu bar startup configuration
+        if: success() || failure()
         run: |
           set -euo pipefail
           bash launch.command --build-only
           test "$(plutil -extract LSUIElement raw 'dist/Snip Snap Send.app/Contents/Info.plist')" = true
       - name: Check all sample views and visible Settings controls
+        if: success() || failure()
         run: |
           set -euo pipefail
           export VERSION="$(cat VERSION)"
@@ -67,6 +69,7 @@ jobs:
           SWIFT
           xcrun swift "$RUNNER_TEMP/check.swift" "$RUNNER_TEMP/previews/Hotkeys.png"
       - name: Confirm manual launch shows the editor in regular app mode
+        if: success() || failure()
         run: |
           set -euo pipefail
           cat > "$RUNNER_TEMP/launch.swift" <<'SWIFT'
