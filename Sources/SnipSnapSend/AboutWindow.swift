@@ -19,7 +19,7 @@ struct AboutView: View {
     var body: some View {
         VStack(spacing: 16) {
             VStack(spacing: 5) {
-                Image(nsImage: NSApp.applicationIconImage)
+                Image(nsImage: SnipSnapSendApp.icon)
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()

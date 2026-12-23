@@ -11,14 +11,11 @@ final class MenuBarTests: XCTestCase {
         let suite = "SnipSnapSend.MenuBar.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let delegate = AppDelegate(defaults: defaults, loginItem: .preview)
-        // The XCTest executable has no bundled icon for Welcome and About.
-        app.applicationIconImage = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: nil)
         defer {
             for window in app.windows where window.delegate === delegate { window.close() }
             app.windowsMenu = windows
             app.servicesMenu = services
             app.mainMenu = menu
-            app.applicationIconImage = nil
             app.setActivationPolicy(policy)
             defaults.removePersistentDomain(forName: suite)
         }

@@ -4,6 +4,16 @@ import SwiftUI
 
 @main
 struct SnipSnapSendApp {
+    // Read the bundled artwork directly. Asking IconServices for the current
+    // process icon can block the main thread before the status item appears.
+    @MainActor static let icon: NSImage = {
+        if let url = Bundle.main.url(forResource: "SnipSnapSend", withExtension: "icns"),
+           let image = NSImage(contentsOf: url) { return image }
+        return NSImage(systemSymbolName: "viewfinder", accessibilityDescription: AboutInfo.name)
+            ?? NSImage(size: NSSize(width: 18, height: 18))
+    }()
+
+
     @MainActor
     static func main() {
         let app = NSApplication.shared
@@ -324,7 +334,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func installStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem = item
-        let icon = NSImage(named: NSImage.applicationIconName)?.copy() as? NSImage
+        let icon = SnipSnapSendApp.icon.copy() as? NSImage
         icon?.size = NSSize(width: 18, height: 18)
         item.button?.image = icon
         item.button?.imagePosition = .imageLeft
