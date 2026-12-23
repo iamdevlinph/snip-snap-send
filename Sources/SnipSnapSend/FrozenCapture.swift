@@ -139,7 +139,6 @@ final class FrozenCapture: NSObject {
         }
         let defaults = UserDefaults.standard
         let pointerVisible = mode != .color && defaults.bool(forKey: "includePointer")
-        let copyShortcut = mode == .color ? CaptureBindings(defaults: defaults).copyColor : nil
         let width = defaults.object(forKey: "fixedWidth") as? Int ?? 800
         let height = defaults.object(forKey: "fixedHeight") as? Int ?? 600
         if mode == .fixed, !FrozenArea.validSize(width: width, height: height) {
@@ -253,7 +252,7 @@ final class FrozenCapture: NSObject {
                     }
                     let overlay = CaptureWindow(frame: screen.frame)
                     let view = FrozenView(size: screen.frame.size, image: image, mode: mode, fixed: fixed,
-                                          windows: candidates, copyShortcut: copyShortcut) { [weak self] pick in
+                                          windows: candidates) { [weak self] pick in
                         guard let self else { return }
                         switch pick {
                         case .area(let area):
@@ -504,7 +503,6 @@ final class FrozenView: NSView {
     private let mode: FrozenCapture.Mode
     private let fixed: CGSize
     private let windows: [(FrozenWindowTarget, CGRect)]
-    private let copyShortcut: CaptureShortcut?
     private let complete: (Pick) -> Void
     private var anchor: CGPoint?
     private var pointer: CGPoint?
@@ -522,13 +520,12 @@ final class FrozenView: NSView {
     }
 
     init(size: CGSize, image: CGImage, mode: FrozenCapture.Mode, fixed: CGSize,
-         windows: [(FrozenWindowTarget, CGRect)], copyShortcut: CaptureShortcut?, complete: @escaping (Pick) -> Void) {
+         windows: [(FrozenWindowTarget, CGRect)], complete: @escaping (Pick) -> Void) {
         self.image = image
         self.background = NSImage(cgImage: image, size: size)
         self.mode = mode
         self.fixed = fixed
         self.windows = windows
-        self.copyShortcut = mode == .color ? copyShortcut : nil
         self.complete = complete
         super.init(frame: CGRect(origin: .zero, size: size))
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseMoved, .mouseEnteredAndExited],
@@ -568,10 +565,6 @@ final class FrozenView: NSView {
     func handleKey(_ event: NSEvent) -> Bool {
         guard let window, !window.ignoresMouseEvents else { return false }
         let point = pointer ?? convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
-        if copyShortcut?.chord.matches(event) == true {
-            if !event.isARepeat { confirm(at: point) }
-            return true
-        }
         guard event.modifierFlags.intersection([.option, .command, .control]).isEmpty else { return false }
         let dx: Int, dy: Int
         switch event.keyCode {
@@ -786,8 +779,7 @@ final class FrozenView: NSView {
         var selection: NSBezierPath?
         switch mode {
         case .color:
-            let copy = copyShortcut.map { "Click, Return or \($0.display)" } ?? "Click or Return"
-            message = "\(copy) to copy HEX    ·    Arrows to move"
+            message = "Click or press Enter to copy HEX    ·    Arrows to move"
         case .display:
             message = "Click to capture this display"
         case .region:

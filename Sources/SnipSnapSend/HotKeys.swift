@@ -32,10 +32,6 @@ struct CaptureModifiers: OptionSet, Hashable, Codable {
 struct CaptureChord: Hashable, Codable {
     let code: UInt32
     let modifiers: CaptureModifiers
-
-    func matches(_ event: NSEvent) -> Bool {
-        code == UInt32(event.keyCode) && modifiers == .from(event.modifierFlags)
-    }
 }
 
 struct CaptureShortcut: Codable, Equatable {
@@ -84,17 +80,6 @@ struct CaptureShortcut: Codable, Equatable {
         return true
     }
 
-    // The picker owns its overlay only while it is active. A plain key is safe
-    // here, and ⌘C is available without intercepting Copy in other contexts.
-    var isAllowedInPicker: Bool {
-        let code = Int(chord.code)
-        guard !label.isEmpty, code < 128,
-              ![kVK_Escape, kVK_Return, kVK_ANSI_KeypadEnter, kVK_Tab,
-                kVK_LeftArrow, kVK_RightArrow, kVK_DownArrow, kVK_UpArrow].contains(code) else { return false }
-        return chord.modifiers.isEmpty || chord.modifiers == .shift ||
-            (chord.modifiers == .command && code == kVK_ANSI_C) || isAllowed
-    }
-
     static let specialKeys: [Int: String] = [
         kVK_Space: "Space", kVK_Tab: "⇥", kVK_Return: "↩", kVK_Delete: "⌫",
         kVK_ForwardDelete: "⌦", kVK_Home: "↖", kVK_End: "↘", kVK_PageUp: "⇞",
@@ -108,26 +93,10 @@ struct CaptureShortcut: Codable, Equatable {
     ]
 }
 
-enum ShortcutAction: Equatable {
-    case global(FrozenCapture.Mode)
-    case copyColor
-
-    var title: String {
-        switch self {
-        case .global(let mode): return mode.title
-        case .copyColor: return "Copy Color"
-        }
-    }
-}
-
 struct CaptureBindings {
     typealias Mode = FrozenCapture.Mode
     private static let storageKey = "captureShortcuts.v1"
-    private static let copyKey = "picker.copy"
-    static let defaultCopy = CaptureShortcut(code: kVK_ANSI_C, modifiers: .command, label: "C")
-    // Only keys in this dictionary are registered with Carbon.
     private(set) var keys: [String: CaptureShortcut]
-    private(set) var copyColor: CaptureShortcut?
 
     static func standard(_ mode: Mode) -> CaptureShortcut {
         let key: (Int, String)
@@ -150,9 +119,8 @@ struct CaptureBindings {
         if let data = defaults.data(forKey: Self.storageKey),
            let stored = try? JSONDecoder().decode([String: CaptureShortcut].self, from: data) {
             for mode in Mode.allCases {
-                set(stored[mode.rawValue], for: .global(mode))
+                set(stored[mode.rawValue], for: mode)
             }
-            set(stored[Self.copyKey], for: .copyColor)
         } else {
             reset()
         }
@@ -160,44 +128,23 @@ struct CaptureBindings {
 
     subscript(_ mode: Mode) -> CaptureShortcut? { keys[mode.rawValue] }
 
-    subscript(_ action: ShortcutAction) -> CaptureShortcut? {
-        switch action {
-        case .global(let mode): return self[mode]
-        case .copyColor: return copyColor
-        }
-    }
-
-    func conflict(_ key: CaptureShortcut, for action: ShortcutAction) -> ShortcutAction? {
+    func conflict(_ key: CaptureShortcut, for mode: Mode) -> Mode? {
         // The editor keeps ⇧⌘R for Capture Region even when its global binding is cleared.
-        if key.isRegionShortcut && action != .global(.region) { return .global(.region) }
-        if action != .copyColor && copyColor?.chord == key.chord { return .copyColor }
-        if let other = Mode.allCases.first(where: { action != .global($0) && self[$0]?.chord == key.chord }) {
-            return .global(other)
-        }
-        return nil
+        if key.isRegionShortcut && mode != .region { return .region }
+        return Mode.allCases.first { $0 != mode && self[$0]?.chord == key.chord }
     }
 
-    mutating func set(_ key: CaptureShortcut?, for action: ShortcutAction) {
-        if let key, conflict(key, for: action) != nil { return }
-        switch action {
-        case .global(let mode):
-            if let key, !key.isAllowed { return }
-            keys[mode.rawValue] = key
-        case .copyColor:
-            if let key, !key.isAllowedInPicker { return }
-            copyColor = key
-        }
+    mutating func set(_ key: CaptureShortcut?, for mode: Mode) {
+        if let key, !key.isAllowed || conflict(key, for: mode) != nil { return }
+        keys[mode.rawValue] = key
     }
 
     mutating func reset() {
         keys = Dictionary(uniqueKeysWithValues: Mode.allCases.map { ($0.rawValue, Self.standard($0)) })
-        copyColor = Self.defaultCopy
     }
 
     func save(to defaults: UserDefaults) throws {
-        var stored = keys
-        stored[Self.copyKey] = copyColor
-        defaults.set(try JSONEncoder().encode(stored), forKey: Self.storageKey)
+        defaults.set(try JSONEncoder().encode(keys), forKey: Self.storageKey)
     }
 }
 
@@ -291,7 +238,7 @@ final class CaptureHotKeys: ObservableObject {
     var onChange: (() -> Void)?
     let defaults: UserDefaults
     @Published private(set) var bindings: CaptureBindings
-    @Published private(set) var recording: ShortcutAction?
+    @Published private(set) var recording: Mode?
     @Published private(set) var failed: Set<Mode> = []
     @Published private(set) var notice: String?
     private let registry = HotKeyRegistry()
@@ -335,7 +282,7 @@ final class CaptureHotKeys: ObservableObject {
         onChange?()
     }
 
-    func record(_ mode: ShortcutAction) {
+    func record(_ mode: Mode) {
         endRecording()
         recording = mode
         registry.sync([])
@@ -359,13 +306,10 @@ final class CaptureHotKeys: ObservableObject {
         }
     }
 
-    private func accept(_ event: NSEvent, for mode: ShortcutAction) {
+    private func accept(_ event: NSEvent, for mode: Mode) {
         if Int(event.keyCode) == kVK_Escape { stopRecording(); return }
-        guard let key = CaptureShortcut(event: event),
-              (mode == .copyColor ? key.isAllowedInPicker : key.isAllowed) else {
-            notice = mode == .copyColor
-                ? "Choose a letter, Space or a shortcut. The arrow keys move the crosshair."
-                : "Choose another combination with ⌃, ⌥ or ⌘, or use a function key."
+        guard let key = CaptureShortcut(event: event), key.isAllowed else {
+            notice = "Choose another combination with ⌃, ⌥ or ⌘, or use a function key."
             return
         }
         if let other = bindings.conflict(key, for: mode) {
@@ -376,7 +320,7 @@ final class CaptureHotKeys: ObservableObject {
         save()
     }
 
-    func clear(_ mode: ShortcutAction) {
+    func clear(_ mode: Mode) {
         bindings.set(nil, for: mode)
         save()
     }

@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import XCTest
 @testable import SnipSnapSend
 
@@ -129,7 +130,7 @@ extension FrozenTests {
         XCTAssertEqual(bottom.destination, CGRect(x: 0, y: 0, width: 84, height: 84))
     }
 
-    func testCopyShortcutSamplesKeyboardPixelOnlyInsidePicker() async throws {
+    func testPickerConfirmsWithReturnKeypadEnterOrClick() async throws {
         try await MainActor.run {
             _ = NSApplication.shared
             let size = CGSize(width: 100, height: 100)
@@ -150,36 +151,42 @@ extension FrozenTests {
             bitmap.fill(CGRect(x: 101, y: 0, width: 1, height: 200))
             let image = try XCTUnwrap(bitmap.makeImage())
             let point = CGPoint(x: 50, y: 50)
-            let mouse = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [],
-                timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
-            let copy = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: point, modifierFlags: .command,
-                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "c",
-                charactersIgnoringModifiers: "c", isARepeat: false, keyCode: 8))
-            let arrow = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: point, modifierFlags: [],
-                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "",
-                charactersIgnoringModifiers: "", isARepeat: false, keyCode: 124))
-            let custom = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: point, modifierFlags: [],
-                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: " ",
-                charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
-            let spaceBar = CaptureShortcut(code: 49, modifiers: [], label: "Space")
+            @MainActor func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
+            }
+            @MainActor func key(_ code: Int, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: point, modifierFlags: flags,
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: text,
+                    charactersIgnoringModifiers: text, isARepeat: false, keyCode: UInt16(code)))
+            }
             var values: [String] = []
-            for mode in [FrozenCapture.Mode.region, .color] {
-                for shortcut in [CaptureBindings.defaultCopy, spaceBar] {
-                    let view = FrozenView(size: size, image: image, mode: mode, fixed: .zero,
-                                          windows: [], copyShortcut: shortcut) { result in
-                        if case .color(let value) = result { values.append(value) }
-                    }
-                    window.contentView = view
-                    XCTAssertTrue(view.needsPanelToBecomeKey)
-                    XCTAssertTrue(window.makeFirstResponder(view))
-                    view.mouseMoved(with: mouse)
-                    let isDefault = shortcut == CaptureBindings.defaultCopy
-                    XCTAssertFalse(view.handleKey(isDefault ? custom : copy))
-                    XCTAssertTrue(view.handleKey(arrow))
-                    XCTAssertEqual(view.handleKey(isDefault ? copy : custom), mode == .color)
+            @MainActor func makeView(_ mode: FrozenCapture.Mode) throws -> FrozenView {
+                let view = FrozenView(size: size, image: image, mode: mode, fixed: .zero, windows: []) { result in
+                    if case .color(let value) = result { values.append(value) }
                 }
+                window.contentView = view
+                XCTAssertTrue(view.needsPanelToBecomeKey)
+                XCTAssertTrue(window.makeFirstResponder(view))
+                view.mouseMoved(with: try mouse(.mouseMoved))
+                return view
+            }
+            for confirm in [try key(kVK_Return, "\r"), try key(kVK_ANSI_KeypadEnter, "\u{3}", .numericPad)] {
+                let view = try makeView(.color)
+                XCTAssertFalse(view.handleKey(try key(kVK_ANSI_C, "c", .command)))
+                XCTAssertFalse(view.handleKey(try key(kVK_Space, " ")))
+                XCTAssertTrue(view.handleKey(try key(kVK_RightArrow, "")))
+                XCTAssertTrue(view.handleKey(confirm))
             }
             XCTAssertEqual(values, ["#00FF00", "#00FF00"])
+            let picker = try makeView(.color)
+            picker.mouseDown(with: try mouse(.leftMouseDown))
+            picker.mouseUp(with: try mouse(.leftMouseUp))
+            XCTAssertEqual(values.last, "#FF0000")
+
+            let region = try makeView(.region)
+            XCTAssertTrue(region.handleKey(try key(kVK_Return, "\r")))
+            XCTAssertTrue(region.selecting)
         }
     }
 }

@@ -58,7 +58,7 @@ struct WorkspaceView: View {
             .accessibilityLabel("More capture options")
             Button { workspace.capture(.color) } label: {
                 Label("Pick Color", systemImage: "eyedropper")
-            }.help("Open the color picker (⇧⌘P). Click or use the copy shortcut to copy a pixel’s hex value.")
+            }.help("Open the color picker (⇧⌘P). Click or press Enter to copy a pixel’s hex value.")
             Divider().frame(height: 21)
             Button(action: workspace.openFiles) { Label("Open", systemImage: "folder") }
                 .help("Open images in new tabs (⌘O)")

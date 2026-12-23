@@ -34,6 +34,7 @@ final class HotKeyTests: XCTestCase {
         XCTAssertTrue(allowed(kVK_ANSI_R, [.command, .shift]))
         XCTAssertFalse(allowed(kVK_ANSI_R, .command))
         XCTAssertFalse(allowed(kVK_ANSI_Q, .command))
+        XCTAssertFalse(allowed(kVK_ANSI_C, .command))
         XCTAssertFalse(allowed(kVK_ANSI_K, .command))
         XCTAssertFalse(allowed(kVK_ANSI_LeftBracket, [.command, .shift]))
         XCTAssertFalse(allowed(kVK_ANSI_RightBracket, [.command, .shift]))
@@ -49,10 +50,9 @@ final class HotKeyTests: XCTestCase {
         let defaults = try suite()
         var bindings = CaptureBindings(defaults: defaults)
         let key = CaptureShortcut(code: kVK_ANSI_R, modifiers: [.command, .shift], label: "R")
-        XCTAssertNil(bindings.conflict(key, for: .global(.region)))
-        XCTAssertEqual(bindings.conflict(key, for: .global(.display)), .global(.region))
-        XCTAssertEqual(bindings.conflict(key, for: .copyColor), .global(.region))
-        bindings.set(key, for: .global(.region))
+        XCTAssertNil(bindings.conflict(key, for: .region))
+        XCTAssertEqual(bindings.conflict(key, for: .display), .region)
+        bindings.set(key, for: .region)
         try bindings.save(to: defaults)
         let restored = CaptureBindings(defaults: defaults)
         XCTAssertEqual(restored[.region]?.display, "⇧⌘R")
@@ -63,8 +63,8 @@ final class HotKeyTests: XCTestCase {
         let store = try suite()
         let custom = CaptureShortcut(code: kVK_F14, modifiers: [], label: "F14")
         var settings = CaptureBindings(defaults: store)
-        settings.set(custom, for: .global(.region))
-        settings.set(nil, for: .global(.display))
+        settings.set(custom, for: .region)
+        settings.set(nil, for: .display)
         try settings.save(to: store)
         var loaded = CaptureBindings(defaults: store)
         XCTAssertEqual(loaded[.region], custom)
@@ -79,11 +79,11 @@ final class HotKeyTests: XCTestCase {
     func testDuplicatePhysicalKeyAndInvalidAssignmentsKeepOldShortcut() throws {
         var settings = CaptureBindings(defaults: try suite())
         let duplicate = CaptureShortcut(code: kVK_ANSI_R, modifiers: [.control, .option, .command], label: "Other")
-        XCTAssertEqual(settings.conflict(duplicate, for: .global(.display)), .global(.region))
-        XCTAssertNil(settings.conflict(duplicate, for: .global(.region)))
-        settings.set(duplicate, for: .global(.display))
+        XCTAssertEqual(settings.conflict(duplicate, for: .display), .region)
+        XCTAssertNil(settings.conflict(duplicate, for: .region))
+        settings.set(duplicate, for: .display)
         XCTAssertEqual(settings[.display], CaptureBindings.standard(.display))
-        settings.set(CaptureShortcut(code: kVK_ANSI_A, modifiers: [], label: "A"), for: .global(.display))
+        settings.set(CaptureShortcut(code: kVK_ANSI_A, modifiers: [], label: "A"), for: .display)
         XCTAssertEqual(settings[.display], CaptureBindings.standard(.display))
     }
 
@@ -101,39 +101,21 @@ final class HotKeyTests: XCTestCase {
         XCTAssertNil(CaptureDimensions("500", "6x"))
     }
 
-    func testCopyColorIsCustomizableButNeverRegisteredGlobally() throws {
+    func testLegacyPickerBindingIsIgnoredWithoutResettingGlobalShortcuts() throws {
         let store = try suite()
-        var settings = CaptureBindings(defaults: store)
-        let globals = settings.keys
-        XCTAssertEqual(settings.copyColor?.display, "⌘C")
-        XCTAssertFalse(CaptureBindings.defaultCopy.isAllowed)
-        XCTAssertTrue(CaptureBindings.defaultCopy.isAllowedInPicker)
-        let key = CaptureShortcut(code: kVK_Space, modifiers: [], label: "Space")
-        settings.set(key, for: .copyColor)
-        try settings.save(to: store)
-        var restored = CaptureBindings(defaults: store)
-        XCTAssertEqual(restored.copyColor, key)
-        XCTAssertEqual(restored.keys, globals)
-        restored.set(nil, for: .copyColor)
-        try restored.save(to: store)
-        XCTAssertNil(CaptureBindings(defaults: store).copyColor)
-        restored.reset()
-        XCTAssertEqual(restored.copyColor, CaptureBindings.defaultCopy)
-    }
+        let pick = CaptureShortcut(code: kVK_F13, modifiers: [], label: "F13")
+        let oldCopy = CaptureShortcut(code: kVK_F14, modifiers: [], label: "F14")
+        let legacy = ["color": pick, "picker.copy": oldCopy]
+        store.set(try JSONEncoder().encode(legacy), forKey: "captureShortcuts.v1")
 
-    func testCopyColorReservesNavigationAndRejectsOverlappingShortcutsInBothDirections() throws {
-        var settings = CaptureBindings(defaults: try suite())
-        for code in [kVK_Escape, kVK_Return, kVK_ANSI_KeypadEnter, kVK_LeftArrow,
-                     kVK_RightArrow, kVK_UpArrow, kVK_DownArrow] {
-            settings.set(CaptureShortcut(code: code, modifiers: [], label: "Key"), for: .copyColor)
-        }
-        settings.set(CaptureBindings.standard(.color), for: .copyColor)
-        XCTAssertEqual(settings.copyColor, CaptureBindings.defaultCopy)
-        let single = CaptureShortcut(code: kVK_F14, modifiers: [], label: "F14")
-        settings.set(single, for: .copyColor)
-        XCTAssertEqual(settings.conflict(single, for: .global(.region)), .copyColor)
-        settings.set(single, for: .global(.region))
-        XCTAssertEqual(settings[.region], CaptureBindings.standard(.region))
+        var bindings = CaptureBindings(defaults: store)
+        XCTAssertEqual(bindings.keys, ["color": pick])
+        XCTAssertNil(bindings.conflict(oldCopy, for: .region))
+        bindings.set(oldCopy, for: .region)
+        try bindings.save(to: store)
+        let data = try XCTUnwrap(store.data(forKey: "captureShortcuts.v1"))
+        let saved = try JSONDecoder().decode([String: CaptureShortcut].self, from: data)
+        XCTAssertEqual(saved, ["color": pick, "region": oldCopy])
     }
 
     func testDelayResetsOnlyAfterSuccessfulScreenshotWhenEnabled() throws {
