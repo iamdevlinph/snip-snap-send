@@ -75,7 +75,9 @@ final class WorkspaceTests: XCTestCase {
             original.delegate = delegate
             original.orderFrontRegardless()
             XCTAssertTrue(original.isVisible)
-            original.orderOut(nil) // Closing the editor preserves the workspace.
+            original.close()
+            editor.willClose(original)
+            XCTAssertNil(editor.existingWindow)
             let hidEditor = editor.hideForCapture()
             XCTAssertFalse(hidEditor)
             let pasteboard = NSPasteboard.withUniqueName()
@@ -166,7 +168,7 @@ final class WorkspaceTests: XCTestCase {
             XCTAssertTrue(workspace.autoCopy)
             XCTAssertFalse(workspace.keepWorkingAfterCapture)
             let hotKeys = CaptureHotKeys(defaults: defaults)
-            let settings = CaptureSettingsView(hotKeys: hotKeys, workspace: workspace)
+            let settings = CaptureSettingsView(hotKeys: hotKeys, workspace: workspace, loginItem: .preview)
             settings.workspace.keepWorkingAfterCapture = true
             hotKeys.reset()
             XCTAssertTrue(Workspace(defaults: defaults).autoCopy)

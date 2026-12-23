@@ -1,7 +1,7 @@
 # Snip Snap Send
 
 - Keep the app native to Swift, SwiftUI and AppKit. Process captures locally. Use generated samples for tests, documentation and demos.
-- Keep all nine capture actions available from the menu bar. Register only configured shortcuts globally and use the local recorder only while editing a binding. Closing the editor hides it and preserves tabs and shortcuts.
+- Keep all nine capture actions available from the menu bar. Register only configured shortcuts globally and use the local recorder only while editing a binding. Close native windows on red close or ⌘Q and preserve the tabs and shortcuts. Use accessory mode at login and after the last window closes. Keep explicit Quit and system termination separate from ⌘Q. Use an isolated login item for tests and sample screenshots.
 - Add every screenshot to a new active tab. Bring the editor forward on the capture Space by default, including after the user closes the editor. Only request activation when the window is visible on the active Space. With Keep working after capture enabled, leave the editor in the background and honor Copy after capture independently. Keep edits and undo history independent. Excluding a source from Combine leaves its tab intact. Put the result in its own tab.
 - Keep the pointer off by default and exclude it from Pick Color. Support capture delays of 0–30 seconds with optional reset after a successful screenshot, enabled by default.
 - Follow the [release instructions](.agents/skills/snip-snap-send-release/SKILL.md) for version bumps, publication and retries. Use `[skip ci]` on ordinary commits and push them separately. Include the updated `VERSION` and `RELEASE_NOTES.md` in the final commit on `main` with the exact subject `Release vX.Y.Z` and no skip marker.

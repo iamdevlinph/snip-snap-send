@@ -1,0 +1,46 @@
+name: Verify menu bar behavior
+on:
+  push:
+    branches: [feat/menu-bar-login]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Run helper and AppKit tests
+        run: |
+          set -euo pipefail
+          python3 .agents/skills/snip-snap-send-release/test_release.py
+          swift test
+      - name: Build development app and verify menu bar startup configuration
+        run: |
+          set -euo pipefail
+          bash launch.command --build-only
+          test "$(plutil -extract LSUIElement raw 'dist/Snip Snap Send.app/Contents/Info.plist')" = true
+      - name: Check all sample views and visible Settings controls
+        run: |
+          set -euo pipefail
+          export VERSION="$(cat VERSION)"
+          bash Support/publish-screenshots.sh --render 'dist/Snip Snap Send.app'
+          cat > "$RUNNER_TEMP/check.swift" <<'SWIFT'
+          import Foundation
+          import Vision
+          let request = VNRecognizeTextRequest()
+          request.recognitionLevel = .accurate
+          let file = URL(fileURLWithPath: CommandLine.arguments[1])
+          try VNImageRequestHandler(url: file).perform([request])
+          let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+          print(text)
+          for label in ["Start at login", "Copy after capture", "Keep working after capture", "Capture Region", "Copy Color", "Fixed-size region", "Changes save automatically"] {
+              guard text.localizedCaseInsensitiveContains(label) else {
+                  print("Check Settings label: " + label)
+                  exit(1)
+              }
+          }
+          SWIFT
+          xcrun swift "$RUNNER_TEMP/check.swift" "$RUNNER_TEMP/previews/Hotkeys.png"

@@ -77,7 +77,7 @@ enum PreviewCapture {
         try await capture(WorkspaceView(workspace: workspace), scene: .result, in: directory)
 
         let shortcuts = CaptureHotKeys(defaults: defaults)
-        let settings = CaptureSettingsView(hotKeys: shortcuts, workspace: workspace)
+        let settings = CaptureSettingsView(hotKeys: shortcuts, workspace: workspace, loginItem: .preview)
         try await capture(settings, scene: .hotkeys, in: directory)
         // Export the same labels and bindings shown in the settings preview.
         // Only the isolated defaults above are used, even on a developer's Mac.

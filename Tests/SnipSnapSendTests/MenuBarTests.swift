@@ -1,0 +1,121 @@
+import AppKit
+import XCTest
+@testable import SnipSnapSend
+
+final class MenuBarTests: XCTestCase {
+    @MainActor
+    private func withApp(atLogin: Bool, _ test: @MainActor (AppDelegate, NSMenu) throws -> Void) throws {
+        let app = NSApplication.shared
+        let policy = app.activationPolicy()
+        let menu = app.mainMenu, windows = app.windowsMenu, services = app.servicesMenu
+        let suite = "SnipSnapSend.MenuBar.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let delegate = AppDelegate(defaults: defaults, loginItem: .preview)
+        defer {
+            for window in app.windows where window.delegate === delegate { window.close() }
+            app.windowsMenu = windows
+            app.servicesMenu = services
+            app.mainMenu = menu
+            app.setActivationPolicy(policy)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        // Use the real menus and windows without starting Sparkle, registering
+        // global shortcuts, modifying Login Items or requesting screen access.
+        delegate.configureWindows(launchedAtLogin: atLogin)
+        try test(delegate, XCTUnwrap(app.mainMenu?.items.first?.submenu))
+    }
+
+    func testLoginIsWindowlessUntilReopenedAndRedButtonKeepsTheSession() async throws {
+        try await withApp(atLogin: true) { delegate, _ in
+            let editor = try XCTUnwrap(delegate.workspace.editor)
+            XCTAssertEqual(NSApp.activationPolicy(), .accessory)
+            XCTAssertFalse(editor.hideForCapture())
+            XCTAssertNil(editor.existingWindow)
+            XCTAssertFalse(delegate.applicationShouldTerminateAfterLastWindowClosed(NSApp))
+            XCTAssertFalse(delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false))
+            let first = try XCTUnwrap(editor.existingWindow)
+            XCTAssertTrue(first.isVisible)
+            XCTAssertEqual(NSApp.activationPolicy(), .regular)
+            let tab = try XCTUnwrap(Samples.make().first)
+            delegate.workspace.add(tab)
+            first.performClose(nil)
+            XCTAssertNil(editor.existingWindow)
+            XCTAssertFalse(first.isVisible)
+            XCTAssertEqual(NSApp.activationPolicy(), .accessory)
+            XCTAssertEqual(delegate.workspace.activeID, tab.id)
+            delegate.workspace.showEditor()
+            let next = try XCTUnwrap(editor.existingWindow)
+            XCTAssertFalse(first === next)
+            XCTAssertTrue(next.isVisible)
+            XCTAssertEqual(delegate.workspace.activeID, tab.id)
+            XCTAssertEqual(NSApp.activationPolicy(), .regular)
+        }
+    }
+
+    func testCommandQClosesAllWindowsAndPreservesDirtyTabsWhileQuitRemainsDistinct() async throws {
+        try await withApp(atLogin: false) { delegate, appMenu in
+            let editor = try XCTUnwrap(delegate.workspace.editor)
+            let first = try XCTUnwrap(editor.existingWindow)
+            XCTAssertTrue(first.isVisible)
+            XCTAssertEqual(delegate.applicationShouldTerminate(NSApp), .terminateNow)
+            let quit = try XCTUnwrap(appMenu.item(withTitle: "Quit Snip Snap Send"))
+            XCTAssertTrue(quit.keyEquivalent.isEmpty)
+            XCTAssertEqual(quit.action, #selector(NSApplication.terminate(_:)))
+            let close = try XCTUnwrap(appMenu.items.first { $0.keyEquivalent == "q" })
+            XCTAssertEqual(close.keyEquivalentModifierMask, .command)
+            XCTAssertEqual(close.title, "Close to Menu Bar")
+            let image = try XCTUnwrap(Samples.make().first?.original)
+            let tab = CaptureTab(image, title: "Unsaved")
+            delegate.workspace.add(tab)
+            delegate.workspace.showSettings?()
+            let about = try XCTUnwrap(appMenu.item(withTitle: "About Snip Snap Send"))
+            appMenu.performActionForItem(at: appMenu.index(of: about))
+            let visible = NSApp.windows.filter { $0.delegate === delegate && $0.isVisible }
+            XCTAssertEqual(visible.count, 3)
+            XCTAssertTrue(delegate.validateMenuItem(close))
+            appMenu.performActionForItem(at: appMenu.index(of: close))
+            XCTAssertTrue(visible.allSatisfy { !$0.isVisible })
+            XCTAssertEqual(NSApp.activationPolicy(), .accessory)
+            XCTAssertFalse(delegate.validateMenuItem(close))
+            XCTAssertNil(editor.existingWindow)
+            XCTAssertEqual(delegate.workspace.activeID, tab.id)
+            XCTAssertTrue(try XCTUnwrap(delegate.workspace.active).dirty)
+        }
+    }
+
+    func testClosingOneWindowRetainsRegularModeUntilTheLastWindowCloses() async throws {
+        try await withApp(atLogin: false) { delegate, _ in
+            delegate.workspace.showSettings?()
+            let settings = try XCTUnwrap(NSApp.windows.first { $0.title == "Settings" && $0.isVisible })
+            try XCTUnwrap(delegate.workspace.editor?.existingWindow).performClose(nil)
+            XCTAssertEqual(NSApp.activationPolicy(), .regular)
+            XCTAssertTrue(settings.isVisible)
+            settings.performClose(nil)
+            XCTAssertEqual(NSApp.activationPolicy(), .accessory)
+            XCTAssertNil(delegate.workspace.editor?.existingWindow)
+        }
+    }
+
+    func testCapturingInBackgroundStaysWindowlessUntilForegroundCapture() async throws {
+        try await withApp(atLogin: false) { delegate, _ in
+            let workspace = delegate.workspace
+            let editor = try XCTUnwrap(workspace.editor)
+            let image = try XCTUnwrap(Samples.make().first?.original)
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            workspace.keepWorkingAfterCapture = true
+            let hid = editor.hideForCapture()
+            XCTAssertTrue(hid)
+            workspace.receiveScreenshot(image, at: Date(), wasVisibleHere: hid, pasteboard: board)
+            XCTAssertNil(editor.existingWindow)
+            XCTAssertEqual(NSApp.activationPolicy(), .accessory)
+            workspace.receiveScreenshot(image, at: Date(), wasVisibleHere: false, pasteboard: board)
+            XCTAssertNil(editor.existingWindow)
+            workspace.keepWorkingAfterCapture = false
+            workspace.receiveScreenshot(image, at: Date(), wasVisibleHere: false, pasteboard: board)
+            XCTAssertEqual(workspace.tabs.count, 3)
+            XCTAssertTrue(try XCTUnwrap(editor.existingWindow).isVisible)
+            XCTAssertEqual(NSApp.activationPolicy(), .regular)
+        }
+    }
+}

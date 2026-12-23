@@ -10,7 +10,7 @@ Capture a series of screenshots, edit each in its own tab, then combine the ones
 
 1. Download **SnipSnapSend-X.Y.Z.dmg** from the latest release and open it. The ZIP contains the same app.
 2. Drag **Snip Snap Send** onto **Applications**, eject the disk image and open the app from Applications.
-3. Choose **Try combining three sample images** to explore the editor without granting permissions. For a capture or a color sample, allow Screen Recording when prompted. Quit and reopen the app if macOS asks.
+3. Choose **Try combining three sample images** to explore the editor without granting permissions. For a capture or a color sample, allow Screen Recording when prompted. If macOS asks you to restart the app, choose **Quit Snip Snap Send** from the menu bar icon and reopen it.
 
 **Upgrading from v0.1.0?** Save your work and quit the old copy. Install v0.2.0 or later manually once, choosing **Replace** when Finder asks. This adds Sparkle support for future updates.
 
@@ -18,13 +18,19 @@ Starting with v0.4.0, both downloads contain the same app, signed with Developer
 
 Choose **About Snip Snap Send** in the menu bar to see the app icon, current version and links to **Project Website**, **GitHub Repository** and [@iamdevlinph](https://github.com/iamdevlinph).
 
+## Start at login and stay in the menu bar
+
+Turn on **Settings → Start at login** to launch in the menu bar when you sign in. This is optional and off by default. If macOS needs approval, choose **Allow in Login Items…**. Opening Snip Snap Send yourself still shows the editor.
+
+Press **⌘Q** to close all Snip Snap Send windows and keep your session running. The red close button closes just that window. Once you close the last window, the app switches to menu bar mode and leaves the Dock and app switcher. Global capture shortcuts still work. Choose **Show Editor** from the menu bar icon to return to your tabs and edits.
+
+To exit completely, choose **Quit Snip Snap Send** from the menu bar icon or the app menu. You’ll be prompted to save unsaved work.
+
 ## Capture from any app
 
 Use the menu bar icon or a global shortcut. By default, a screenshot opens in a new tab on the current desktop. If you closed the editor or left it on another desktop, the app moves your tabs and edits into a fresh window before requesting focus. If macOS keeps that window on a different Space, the menu bar confirms the capture and the app skips the focus request. Cancelling a selection or picking a color leaves the editor on its original desktop.
 
 For a series of screenshots, turn on **Settings → Keep working after capture**. Each capture adds a tab without bringing the editor forward or moving it between desktops. A checkmark and the capture name appear briefly in the menu bar. Choose **Show Editor** from the menu bar when you’re ready to review or combine the images. **Copy after capture** works independently. Both settings are off by default.
-
-The red close button hides the editor and keeps your tabs and shortcuts available. Save any work you want to keep before quitting.
 
 The defaults use **⌃ Control + ⌥ Option + ⌘ Command** and one letter.
 
@@ -70,7 +76,7 @@ Snip Snap Send processes images locally. To copy every new screenshot to the cli
 | Undo / redo | ⌘Z / ⇧⌘Z |
 | Previous / next tab | ⇧⌘[ / ⇧⌘] |
 | Close tab | ⌘W |
-| Quit | ⌘Q |
+| Close all windows to the menu bar | ⌘Q |
 
 ## Screenshots
 
@@ -82,7 +88,7 @@ These examples use the built-in sample trip through Cebu, Bohol and Siquijor.
 | --- | --- |
 | ![Combine sheet](https://raw.githubusercontent.com/iamdevlinph/snip-snap-send/screenshots/Combine.png) | ![New combined image](https://raw.githubusercontent.com/iamdevlinph/snip-snap-send/screenshots/Result.png) |
 
-<img src="https://raw.githubusercontent.com/iamdevlinph/snip-snap-send/screenshots/Hotkeys.png" width="516" alt="Settings with Copy after capture, Keep working after capture, global shortcuts, Copy Color and fixed region dimensions">
+<img src="https://raw.githubusercontent.com/iamdevlinph/snip-snap-send/screenshots/Hotkeys.png" width="516" alt="Settings with Start at login, Copy after capture, Keep working after capture, global shortcuts, Copy Color and fixed region dimensions">
 
 ## Updates
 

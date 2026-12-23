@@ -42,7 +42,7 @@ final class Workspace: ObservableObject {
         didSet { defaults.set(keepWorkingAfterCapture, forKey: "keepWorkingAfterCapture") }
     }
     weak var editor: EditorWindowController?
-    private var window: NSWindow? { editor?.window }
+    private var window: NSWindow? { editor?.existingWindow }
     @Published var options: CaptureOptions {
         didSet { options.save(to: defaults) }
     }
@@ -121,10 +121,7 @@ final class Workspace: ObservableObject {
     func redo() { change { try $0.redo() } }
 
     func showEditor() {
-        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
-        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
-        window?.makeKeyAndOrderFront(nil)
-        NSApp.activate()
+        editor?.show()
     }
 
     func cancelCountdown() {
@@ -195,6 +192,9 @@ final class Workspace: ObservableObject {
         serial += 1
         let tab = CaptureTab(image, title: "Capture \(serial)", timestamp: timestamp)
         add(tab)
+        // A successful background capture ends the temporary hide. Leave a
+        // window on another desktop alone, just as we do on cancellation.
+        if keepWorkingAfterCapture && wasVisibleHere { window?.close() }
         let presented = !keepWorkingAfterCapture && editor?.presentScreenshot(wasVisibleHere: wasVisibleHere) == true
         if autoCopy, !copyImage(to: pasteboard, inBackground: !presented) { return }
         if !presented { onStatusMessage?("✓ \(tab.title)") }

@@ -342,6 +342,12 @@ final class CaptureHotKeys: ObservableObject {
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let consumed = MainActor.assumeIsolated {
                 guard let self, self.recording == mode else { return false }
+                // Let the app menu handle Close to Menu Bar even during recording.
+                if CaptureModifiers.from(event.modifierFlags) == .command,
+                   event.charactersIgnoringModifiers?.lowercased() == "q" {
+                    self.stopRecording()
+                    return false
+                }
                 if !event.isARepeat { self.accept(event, for: mode) }
                 return true
             }
