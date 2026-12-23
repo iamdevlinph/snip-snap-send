@@ -132,7 +132,6 @@ final class Workspace: ObservableObject {
     func capture(_ mode: FrozenCapture.Mode) {
         guard !busy, mode != .repeatLast || canRepeat else { return }
         capturing = true
-        let wasFrontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier
         let hidEditor = editor?.hideForCapture() == true
         onCaptureStart?()
 
@@ -152,11 +151,9 @@ final class Workspace: ObservableObject {
                 self.showEditor()
                 self.alert("Screen capture unavailable", message)
             case .color, .cancelled:
-                // Do not steal focus back while the previous app is resuming.
-                if hidEditor {
-                    if wasFrontmost && NSApp.isActive { self.showEditor() }
-                    else { self.window?.orderFront(nil) }
-                }
+                // Restore visibility without requesting activation. The user may
+                // have switched apps during a countdown or while selecting.
+                if hidEditor { self.window?.orderFront(nil) }
                 if case .color(let hex) = outcome {
                     NSPasteboard.general.clearContents()
                     if NSPasteboard.general.setString(hex, forType: .string) {

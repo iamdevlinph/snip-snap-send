@@ -335,7 +335,9 @@ final class FrozenCapture: NSObject {
 
     @objc private func cancelSession(_ notification: Notification) {
         // A user switching apps or Spaces has already chosen a new destination.
-        finish(.cancelled, switchedAway: true)
+        let switchedAway = notification.name == NSWorkspace.activeSpaceDidChangeNotification ||
+            notification.name == NSApplication.didResignActiveNotification
+        finish(.cancelled, switchedAway: switchedAway)
     }
 
     private func finish(_ outcome: Outcome, switchedAway: Bool = false) {
