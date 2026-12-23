@@ -121,12 +121,14 @@ final class FrozenCapture: NSObject {
     private var pending: Task<Void, Never>?
     private var keyMonitor: Any?
     private var overlays: [CaptureWindow] = []
+    private var presentation: CapturePresentation?
+    private var keepWorking = false
 
     private func displayID(_ screen: NSScreen) -> CGDirectDisplayID? {
         (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
     }
 
-    func start(_ mode: Mode, completion: @escaping (Outcome) -> Void) {
+    func start(_ mode: Mode, keepWorking: Bool, completion: @escaping (Outcome) -> Void) {
         guard self.completion == nil else {
             completion(.failure("A capture is already in progress."))
             return
@@ -159,6 +161,7 @@ final class FrozenCapture: NSObject {
             return
         }
         self.completion = completion
+        self.keepWorking = keepWorking
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(cancelSession(_:)),
             name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -265,11 +268,8 @@ final class FrozenCapture: NSObject {
                     overlay.makeFirstResponder(view)
                     overlays.append(overlay)
                 }
-                // Taking keyboard focus in a nonactivating panel leaves the old
-                // editor out of AppKit's key-window selection when the panel closes.
-                for overlay in overlays { overlay.orderFrontRegardless() }
-                let active = overlays.first { $0.frame.contains(NSEvent.mouseLocation) } ?? overlays.first
-                active?.makeKeyAndOrderFront(nil)
+                // Freeze every display before borrowing focus for the cursor.
+                presentation = CapturePresentation(overlays)
                 NotificationCenter.default.addObserver(self, selector: #selector(cancelSession(_:)),
                     name: NSApplication.didResignActiveNotification, object: NSApp)
             } catch {
@@ -333,9 +333,14 @@ final class FrozenCapture: NSObject {
         finish(.screenshot(image, capturedAt))
     }
 
-    @objc private func cancelSession(_ notification: Notification) { finish(.cancelled) }
+    @objc private func cancelSession(_ notification: Notification) {
+        // A user switching apps or Spaces has already chosen a new destination.
+        let switchedAway = notification.name == NSWorkspace.activeSpaceDidChangeNotification ||
+            notification.name == NSApplication.didResignActiveNotification
+        finish(.cancelled, switchedAway: switchedAway)
+    }
 
-    private func finish(_ outcome: Outcome) {
+    private func finish(_ outcome: Outcome, switchedAway: Bool = false) {
         guard let callback = completion else { return }
         completion = nil
         pending?.cancel()
@@ -344,7 +349,14 @@ final class FrozenCapture: NSObject {
         keyMonitor = nil
         NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
-        if !overlays.isEmpty { NSCursor.setHiddenUntilMouseMoves(false) }
+        let returnFocus: Bool
+        switch outcome {
+        case .cancelled, .color: returnFocus = !switchedAway
+        case .screenshot: returnFocus = keepWorking
+        case .failure: returnFocus = false
+        }
+        presentation?.end(returnFocus: returnFocus)
+        presentation = nil
         for window in overlays {
             window.orderOut(nil)
             window.contentView = nil
@@ -352,6 +364,51 @@ final class FrozenCapture: NSObject {
         }
         overlays.removeAll()
         callback(outcome)
+    }
+}
+
+/// A nonactivating panel can be key while another app still owns the system
+/// cursor. Request activation only after the selection panel is on this Space.
+@MainActor
+final class CapturePresentation {
+    private var previousApp: NSRunningApplication?
+    private var hidCursor = false
+
+    init(_ panels: [CaptureWindow]) {
+        let front = NSWorkspace.shared.frontmostApplication
+        for panel in panels { panel.orderFrontRegardless() }
+        let mouse = NSEvent.mouseLocation
+        guard let active = panels.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? panels.first else { return }
+        active.makeKeyAndOrderFront(nil)
+        guard active.isVisible, active.isOnActiveSpace else { return }
+        if let front, front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            // Activating with a visible editor on another desktop can pull the
+            // user back there. Draw the crosshair on the frozen frame instead.
+            if NSApp.windows.contains(where: { $0.canBecomeMain && $0.isVisible && !$0.isOnActiveSpace }) {
+                for panel in panels { (panel.contentView as? FrozenView)?.useOverlayCrosshair() }
+                NSCursor.hide()
+                hidCursor = true
+                return
+            }
+            // This user-initiated selection needs the system cursor immediately.
+            // On macOS 26 cooperative activate() can leave it owned by the
+            // previous app even when AppKit says this panel is key and active.
+            previousApp = front
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        // Already inside the panel? AppKit may send no mouse-entered event.
+        (active.contentView as? FrozenView)?.setCaptureCursor()
+    }
+
+    func end(returnFocus: Bool) {
+        NSCursor.setHiddenUntilMouseMoves(false)
+        if hidCursor { NSCursor.unhide() }
+        if NSCursor.current == .crosshair { NSCursor.arrow.set() }
+        guard returnFocus, let previousApp, !previousApp.isTerminated,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+        else { return }
+        NSApp.yieldActivation(to: previousApp)
+        previousApp.activate(options: [])
     }
 }
 
@@ -453,6 +510,7 @@ final class FrozenView: NSView {
     private var pointer: CGPoint?
     private var loupe: CGRect?
     private var keyboardCursor = false
+    private var overlayCrosshair = false
     var selecting: Bool { anchor != nil }
     var underMouse: Bool {
         guard let window else { return false }
@@ -475,6 +533,10 @@ final class FrozenView: NSView {
         super.init(frame: CGRect(origin: .zero, size: size))
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseMoved, .mouseEnteredAndExited],
                                        owner: self, userInfo: nil))
+        // AppKit ignores cursorUpdate with activeAlways. Request it separately
+        // for the key panel, and handle mouse events on the other panels too.
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect, .cursorUpdate],
+                                       owner: self, userInfo: nil))
     }
 
     required init?(coder: NSCoder) { fatalError("Programmatic view") }
@@ -482,7 +544,18 @@ final class FrozenView: NSView {
     override var acceptsFirstResponder: Bool { true }
     override var needsPanelToBecomeKey: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
+
+    func useOverlayCrosshair() {
+        overlayCrosshair = true
+        needsDisplay = true
+    }
+
+    fileprivate func setCaptureCursor() {
+        guard !overlayCrosshair, !keyboardCursor, let window, window.isVisible, !window.ignoresMouseEvents else { return }
+        NSCursor.crosshair.set()
+    }
+
+    override func cursorUpdate(with event: NSEvent) { setCaptureCursor() }
     override func cancelOperation(_ sender: Any?) { complete(.cancelled) }
     override func rightMouseDown(with event: NSEvent) { complete(.cancelled) }
     override func viewDidMoveToWindow() {
@@ -534,6 +607,7 @@ final class FrozenView: NSView {
     }
     override func mouseMoved(with event: NSEvent) {
         keyboardCursor = false
+        setCaptureCursor()
         updatePointer(convert(event.locationInWindow, from: nil))
     }
 
@@ -541,7 +615,7 @@ final class FrozenView: NSView {
         let previous = hintStrip
         if let pointer { setNeedsDisplay(cursorBox(pointer)) }
         pointer = point
-        if let point, keyboardCursor { setNeedsDisplay(cursorBox(point)) }
+        if let point, keyboardCursor || overlayCrosshair { setNeedsDisplay(cursorBox(point)) }
         if mode == .color {
             if let loupe { setNeedsDisplay(loupe.insetBy(dx: -2, dy: -2)) }
             loupe = point.map { FrozenLoupe.frame(in: bounds, pointer: $0, previous: loupe) }
@@ -566,6 +640,7 @@ final class FrozenView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        setCaptureCursor()
         let point = clickLocation(event)
         if mode != .region || anchor == nil { anchor = point }
         if mode == .freehand { path = [point] }
@@ -574,6 +649,7 @@ final class FrozenView: NSView {
 
     override func mouseDragged(with event: NSEvent) {
         keyboardCursor = false
+        setCaptureCursor()
         let point = convert(event.locationInWindow, from: nil)
         if mode == .freehand { path.append(point) }
         updatePointer(point)
@@ -767,6 +843,6 @@ final class FrozenView: NSView {
         NSBezierPath(roundedRect: rect.insetBy(dx: -15, dy: -9), xRadius: 10, yRadius: 10).fill()
         label.draw(at: rect.origin)
         if let pointer, let loupe { drawLoupe(loupe, at: pointer) }
-        if keyboardCursor, let pointer { drawCrosshair(at: pointer) }
+        if keyboardCursor || overlayCrosshair, let pointer { drawCrosshair(at: pointer) }
     }
 }
