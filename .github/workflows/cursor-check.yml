@@ -1,0 +1,64 @@
+name: Verify background capture cursor
+on:
+  push:
+    branches: [fix/background-capture-cursor]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Measure cursor ownership in a nonactivating panel on the runner
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/Cursor.swift" <<'SWIFT'
+          import AppKit
+          final class Panel: NSPanel {
+              override var canBecomeKey: Bool { true }
+              override var canBecomeMain: Bool { false }
+          }
+          class Surface: NSView {
+              override var acceptsFirstResponder: Bool { true }
+              override var needsPanelToBecomeKey: Bool { true }
+              override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
+          }
+          @MainActor func observe(_ label: String) {
+              RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+              print("CURSOR", label, "front", NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none", "active", NSApp.isActive, "visible", CGCursorIsVisible(), "local", NSCursor.current.hotSpot, "system", NSCursor.currentSystem?.hotSpot ?? .zero)
+          }
+          let app = NSApplication.shared
+          app.setActivationPolicy(.accessory)
+          app.finishLaunching()
+          let panel = Panel(contentRect: NSScreen.main!.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+          panel.hidesOnDeactivate = false
+          panel.level = .screenSaver
+          panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+          let view = Surface(frame: panel.frame)
+          panel.contentView = view
+          panel.makeFirstResponder(view)
+          print("CURSOR target", NSCursor.crosshair.hotSpot, "arrow", NSCursor.arrow.hotSpot)
+          observe("initial")
+          panel.orderFrontRegardless()
+          panel.makeKeyAndOrderFront(nil)
+          observe("cursor rect")
+          NSCursor.crosshair.set()
+          observe("set")
+          NSCursor.hide()
+          observe("hide")
+          NSCursor.unhide()
+          observe("unhide")
+          let code = CGDisplayHideCursor(CGMainDisplayID())
+          print("CURSOR hide status", code.rawValue)
+          observe("CGHide")
+          if code == .success { _ = CGDisplayShowCursor(CGMainDisplayID()) }
+          app.activate()
+          observe("activate")
+          NSCursor.crosshair.set()
+          observe("activated set")
+          panel.orderOut(nil)
+          SWIFT
+          xcrun swift "$RUNNER_TEMP/Cursor.swift"
