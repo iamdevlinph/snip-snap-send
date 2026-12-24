@@ -3,27 +3,32 @@ import Foundation
 
 /// A temporary order and selection. Closing the sheet never changes the workspace.
 struct CombineSelection {
-    private(set) var rows: [CombineSource]
+    private(set) var sources: [CombineSource]
     var included: Set<UUID>
 
     init(_ sources: [CombineSource]) {
-        rows = sources
+        self.sources = sources
         included = Set(sources.map(\.id))
     }
 
-    var selected: [CombineSource] { rows.filter { included.contains($0.id) } }
+    var selected: [CombineSource] { sources.filter { included.contains($0.id) } }
 
-    mutating func move(_ id: UUID, by delta: Int) {
-        // Skip unchecked rows so every move changes the result.
-        let positions = rows.indices.filter { included.contains(rows[$0].id) }
-        guard let index = positions.firstIndex(where: { rows[$0].id == id }),
-              positions.indices.contains(index + delta) else { return }
-        rows.swapAt(positions[index], positions[index + delta])
+    mutating func toggle(_ id: UUID) {
+        if !included.insert(id).inserted { included.remove(id) }
+    }
+
+    /// Indexes refer to the full strip, including dimmed sources. Re-enabling
+    /// a source inserts it into the output exactly where the user left it.
+    mutating func move(_ id: UUID, to destination: Int) {
+        guard sources.indices.contains(destination),
+              let origin = sources.firstIndex(where: { $0.id == id }),
+              origin != destination else { return }
+        let item = sources.remove(at: origin)
+        sources.insert(item, at: destination)
     }
 }
 
-/// Frames are in original pixels, measured from the top left. Both the preview
-/// and the final bitmap use the same frames, including odd-pixel alignment.
+/// Output dimensions and rendered frames share the same original pixel coordinates.
 struct CombineLayout {
     enum Direction: String, CaseIterable { case vertical = "Vertical", horizontal = "Horizontal" }
     enum Alignment: CaseIterable { case start, center, end }

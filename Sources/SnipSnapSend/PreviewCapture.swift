@@ -54,7 +54,7 @@ enum PreviewCapture {
 
         let sources = tabs.map { CombineSource(id: $0.id, title: $0.title, image: $0.rendered) }
         var selection = CombineSelection(sources)
-        selection.included.remove(tabs[1].id)
+        selection.toggle(tabs[1].id)
         // A SwiftUI sheet normally occupies a separate AppKit window. Keep both
         // production views in one hosting hierarchy for a single view-local cache.
         let sheet = editor.overlay {
@@ -154,12 +154,43 @@ enum PreviewCapture {
         return true
     }
 
-    private static func hasArtwork(_ image: NSBitmapImageRep, scene: Scene) -> Bool {
-        // Check inside the real canvas or the sheet's preview column. A swatch
-        // in the toolbar or a tiny source thumbnail must not satisfy this check.
+    // Check large areas of each illustration in its own column. Use the
+    // orange, green and indigo palettes so shading and display profiles can
+    // vary, without counting the blue selection outlines as artwork.
+    private static func hasCombineStrip(_ image: NSBitmapImageRep) -> Bool {
         let width = image.pixelsWide, height = image.pixelsHigh
-        let left = scene == .combine ? width * 59 / 100 : width / 3
-        let right = scene == .combine ? width * 72 / 100 : width * 2 / 3
+        for column in 0..<3 {
+            var count = 0
+            let inset = width / 32
+            let left = column * width / 3 + inset
+            let right = (column + 1) * width / 3 - inset
+            for y in stride(from: height / 4, to: height * 3 / 4, by: 4) {
+                for x in stride(from: left, to: right, by: 4) {
+                    guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                    let r = color.redComponent, g = color.greenComponent, b = color.blueComponent
+                    switch column {
+                    case 0 where r > g + 0.2 && r > b + 0.3,
+                         1 where g > r + 0.05 && b > r && r > 0.4,
+                         2 where b > max(r, g) + 0.12 && abs(r - g) < 0.1:
+                        count += 1
+                    default: break
+                    }
+                }
+                if count >= 150 { break }
+            }
+            if count < 150 {
+                print("Missing sample thumbnail in column \(column + 1), found \(count) matching colors")
+                return false
+            }
+        }
+        return true
+    }
+
+    private static func hasArtwork(_ image: NSBitmapImageRep, scene: Scene) -> Bool {
+        if scene == .combine { return hasCombineStrip(image) }
+        // Only sample the canvas. A toolbar swatch must not satisfy this check.
+        let width = image.pixelsWide, height = image.pixelsHigh
+        let left = width / 3, right = width * 2 / 3
         let second = scene == .editor ? 0xffcd19 : 0xffe4cd  // gold annotation or Cebu sky
         var sky = 0, detail = 0
         for y in stride(from: height / 5, to: height * 4 / 5, by: 4) {
