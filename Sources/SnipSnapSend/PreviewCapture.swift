@@ -154,28 +154,32 @@ enum PreviewCapture {
         return true
     }
 
-    // Look for Cebu's orange sun, Bohol's dimmed green hills and Siquijor's
-    // night sky in separate columns. Empty cards or a stacked preview must fail.
+    // Check large areas of each illustration in its own column. Use the
+    // orange, green and indigo palettes so shading and display profiles can
+    // vary, without counting the blue selection outlines as artwork.
     private static func hasCombineStrip(_ image: NSBitmapImageRep) -> Bool {
         let width = image.pixelsWide, height = image.pixelsHigh
         for column in 0..<3 {
             var count = 0
+            let inset = width / 32
+            let left = column * width / 3 + inset
+            let right = (column + 1) * width / 3 - inset
             for y in stride(from: height / 4, to: height * 3 / 4, by: 4) {
-                for x in stride(from: column * width / 3, to: (column + 1) * width / 3, by: 4) {
+                for x in stride(from: left, to: right, by: 4) {
                     guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
                     let r = color.redComponent, g = color.greenComponent, b = color.blueComponent
                     switch column {
-                    case 0 where r > 0.9 && g > 0.4 && g < 0.65 && b < 0.4,
-                         1 where r > 0.4 && g > r + 0.05 && b > r && g < 0.95,
-                         2 where r < 0.2 && g < 0.2 && b > 0.25 && b < 0.4:
+                    case 0 where r > g + 0.2 && r > b + 0.3,
+                         1 where g > r + 0.05 && b > r && r > 0.4,
+                         2 where b > max(r, g) + 0.12 && abs(r - g) < 0.1:
                         count += 1
                     default: break
                     }
                 }
-                if count >= 30 { break }
+                if count >= 150 { break }
             }
-            if count < 30 {
-                print("Missing sample thumbnail in column \(column + 1)")
+            if count < 150 {
+                print("Missing sample thumbnail in column \(column + 1), found \(count) matching colors")
                 return false
             }
         }
