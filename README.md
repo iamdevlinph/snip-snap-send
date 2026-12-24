@@ -62,8 +62,8 @@ The app registers just the assigned shortcuts globally. Its shortcut recorder li
 
 1. Capture, open or paste images. Each tab keeps its own edits, zoom and undo history.
 2. Draw arrows, boxes, highlights and numbered steps. Use **Select** to move, resize, recolor or delete marks. Crop or blur an area, or use **Cover** to hide sensitive details under opaque black.
-3. Choose **Combine**. All tabs start checked. Uncheck any you want to leave out, reorder the rest with the arrows and preview the result vertically or horizontally. Set the gap, alignment and background.
-4. **Create New Tab** adds a flattened image of the selected tabs with their edits. All originals stay open. Annotate the result, copy it or save a PNG.
+3. Choose **Combine**. All tabs start selected. Click a thumbnail to leave it out or click it again to include it. Drag any thumbnail left or right to reorder it. The numbers show the order of the selected images.
+4. Choose **Vertical** or **Horizontal**, then set the spacing, alignment and fill. Check the output dimensions and click **Combine**. The result opens in a new tab with the edits flattened. The original tabs keep their order and edits.
 
 Snip Snap Send processes images locally. To copy every new screenshot to the clipboard, open **Settings → Copy after capture**. This is off by default. **Save All** names PNGs from the local capture time in `yyyyMMdd-HHmmss` format and adds a number if a name is taken. **Delete All** offers to save tabs before closing them and leaves existing files alone. Editable annotations live in memory. Exported PNGs contain the visible edits.
 

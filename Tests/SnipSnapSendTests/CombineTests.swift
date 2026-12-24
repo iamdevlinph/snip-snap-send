@@ -33,24 +33,62 @@ final class CombineTests: XCTestCase {
         return (0..<4).map { bytes[offset + $0] }
     }
 
-    func testExcludingAndMovingRowsChangesOnlyTheProposedComposite() throws {
+    func testExcludingAndDraggingChangesOnlyTheProposedComposite() throws {
         let a = try source(width: 1, rows: [red])
         let b = try source(width: 1, rows: [green])
         let c = try source(width: 1, rows: [blue])
         let tabs = [a, b, c]
         var choices = CombineSelection(tabs)
         XCTAssertEqual(choices.selected.map(\.id), [a.id, b.id, c.id])
-        choices.included.remove(b.id)
-        choices.move(c.id, by: -1)
-        choices.move(c.id, by: -1) // Already first.
+        choices.toggle(b.id)
+        choices.move(c.id, to: 0)
+        XCTAssertEqual(choices.sources.map(\.id), [c.id, a.id, b.id])
         XCTAssertEqual(choices.selected.map(\.id), [c.id, a.id])
         let image = try CombineLayout(choices.selected, direction: .horizontal, gap: 0).render()
         XCTAssertEqual(image.width, 2)
         XCTAssertEqual(try pixel(image, x: 0, y: 0), blue)
         XCTAssertEqual(try pixel(image, x: 1, y: 0), red)
         XCTAssertEqual(tabs.map(\.id), [a.id, b.id, c.id])
-        choices.included.insert(b.id)
-        XCTAssertEqual(choices.selected.map(\.id), [c.id, b.id, a.id])
+        choices.toggle(b.id)
+        XCTAssertEqual(choices.selected.map(\.id), [c.id, a.id, b.id])
+    }
+
+    func testMovingAnExcludedSourceDoesNotSelectIt() throws {
+        let a = try source(width: 1, rows: [red])
+        let b = try source(width: 1, rows: [green])
+        let c = try source(width: 1, rows: [blue])
+        var choices = CombineSelection([a, b, c])
+        choices.toggle(a.id)
+        choices.move(a.id, to: 2)
+        XCTAssertEqual(choices.selected.map(\.id), [b.id, c.id])
+        choices.toggle(a.id)
+        XCTAssertEqual(choices.selected.map(\.id), [b.id, c.id, a.id])
+
+        choices.move(b.id, to: -1)
+        choices.move(a.id, to: 3)
+        choices.move(c.id, to: 1)
+        choices.move(UUID(), to: 0)
+        XCTAssertEqual(choices.sources.map(\.id), [b.id, c.id, a.id])
+        let image = try CombineLayout(choices.selected, direction: .vertical, gap: 1).render()
+        XCTAssertEqual(try pixel(image, x: 0, y: 0), green)
+        XCTAssertEqual(try pixel(image, x: 0, y: 2), blue)
+        XCTAssertEqual(try pixel(image, x: 0, y: 4), red)
+    }
+
+    func testDragMakesRoomOnlyAfterCrossingHalfACardAndIncludesScrollDistance() {
+        let drag = CombineDrag(origin: 1, startScroll: 100, translation: 49, pointerX: 810)
+        XCTAssertEqual(drag.destination(step: 100, count: 5, scroll: 100), 1)
+        XCTAssertEqual(drag.destination(step: 100, count: 5, scroll: 101), 2)
+        XCTAssertEqual(drag.destination(step: 100, count: 5, scroll: 300), 3)
+        XCTAssertEqual((0..<5).map { drag.offset(for: $0, step: 100, count: 5, scroll: 300) },
+                       [0, 249, -100, -100, 0])
+        XCTAssertEqual(drag.destination(step: 100, count: 5, scroll: 600), 4)
+        XCTAssertEqual(drag.offset(for: 1, step: 100, count: 5, scroll: 600), 300)
+
+        let back = CombineDrag(origin: 3, startScroll: 100, translation: -500, pointerX: -50)
+        XCTAssertEqual(back.destination(step: 100, count: 5, scroll: 0), 0)
+        XCTAssertEqual((0..<5).map { back.offset(for: $0, step: 100, count: 5, scroll: 0) },
+                       [100, 100, 100, -300, 0])
     }
 
     func testVerticalOrderPreservesTopAndBottomRowsAndWhiteGap() throws {
