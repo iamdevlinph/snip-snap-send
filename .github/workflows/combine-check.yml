@@ -19,16 +19,25 @@ jobs:
           git diff --check e57f8d2ce7aacd1a73cc1b2d3b5405c6be19b9ed
           git diff --exit-code e57f8d2ce7aacd1a73cc1b2d3b5405c6be19b9ed -- VERSION RELEASE_NOTES.md
           python3 .agents/skills/snip-snap-send-release/test_release.py
-      - name: Run the Swift suite and exercise the native strip with sample tabs
+      - name: Run the Swift test suite
+        run: swift test
+      - name: Render and validate all sample views without publishing
+        run: |
+          set -euo pipefail
+          "$(swift build --show-bin-path)/SnipSnapSend" --sample-previews "$RUNNER_TEMP/samples"
+          for name in Editor Combine Result Hotkeys; do
+            test -s "$RUNNER_TEMP/samples/$name.png"
+            sips -g pixelWidth -g pixelHeight "$RUNNER_TEMP/samples/$name.png"
+          done
+      - name: Exercise clicks, drags and edge scrolling in a running AppKit window
+        if: "!cancelled()"
         env:
           NSUnbufferedIO: "YES"
         run: |
           set -euo pipefail
-          cat > Tests/SnipSnapSendTests/CombineStripCheck.swift <<'SWIFT'
+          cat > "$RUNNER_TEMP/StripWindowCheck.swift" <<'SWIFT'
           import AppKit
           import SwiftUI
-          import XCTest
-          @testable import SnipSnapSend
 
           @MainActor
           private final class StripState: ObservableObject {
@@ -45,84 +54,108 @@ jobs:
               }
           }
 
-          final class CombineStripCheck: XCTestCase {
-              func testClicksDragsAndScrollingInAHostingWindow() async throws {
-                  try await MainActor.run {
-                      let app = NSApplication.shared
-                      let policy = app.activationPolicy()
-                      app.setActivationPolicy(.regular)
-                      app.finishLaunching()
-                      defer { app.setActivationPolicy(policy) }
-                      let data = Samples.make().map { CombineSource(id: $0.id, title: $0.title, image: $0.rendered) }
-                      XCTAssertEqual(data.count, 3)
-                      let model = StripState(data)
-                      let host = NSHostingView(rootView: StripHost(model: model,
-                          thumbnails: Dictionary(uniqueKeysWithValues: data.map { ($0.id, $0.image) })))
-                      let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 840, height: 226),
-                                            styleMask: [.titled, .closable], backing: .buffered, defer: false)
-                      window.isReleasedWhenClosed = false
-                      window.contentView = host
-                      window.center()
-                      window.makeKeyAndOrderFront(nil)
-                      app.activate(ignoringOtherApps: true)
-                      defer { window.orderOut(nil); window.close() }
-                      @MainActor func pump(_ seconds: Double) {
-                          RunLoop.current.run(until: Date().addingTimeInterval(seconds))
-                      }
-                      pump(0.4)
-                      host.layoutSubtreeIfNeeded()
-                      print("Strip window", host.bounds, "key", window.isKeyWindow)
-                      var serial = 1
-                      @MainActor func point(_ type: NSEvent.EventType, _ x: CGFloat) throws {
-                          serial += 1
-                          let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: 125),
-                              modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                              windowNumber: window.windowNumber, context: nil, eventNumber: serial,
-                              clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
-                          app.sendEvent(event)
-                          pump(type == .leftMouseUp ? 0.18 : 0.035)
-                      }
-                      @MainActor func gesture(_ from: CGFloat, _ to: CGFloat, hold: Double = 0) throws {
-                          try point(.leftMouseDown, from)
-                          if to != from {
-                              for n in 1...10 { try point(.leftMouseDragged, from + (to - from) * CGFloat(n) / 10) }
-                              if hold > 0 { pump(hold) }
-                          }
-                          try point(.leftMouseUp, to)
-                          print("Gesture", from, to, "strip", model.selection.sources.map(\.title),
-                                "selected", model.selection.selected.map(\.title))
-                      }
-                      try gesture(420, 420)
-                      XCTAssertEqual(model.selection.selected.map(\.title), ["Cebu", "Siquijor"])
-                      try gesture(700, 135)
-                      XCTAssertEqual(model.selection.sources.map(\.title), ["Siquijor", "Cebu", "Bohol"])
-                      XCTAssertEqual(model.selection.selected.map(\.title), ["Siquijor", "Cebu"])
-                      try gesture(700, 420)
-                      XCTAssertEqual(model.selection.sources.map(\.title), ["Siquijor", "Bohol", "Cebu"])
-                      XCTAssertEqual(model.selection.selected.map(\.title), ["Siquijor", "Cebu"])
-                      try gesture(420, 420)
-                      XCTAssertEqual(model.selection.selected.map(\.title), ["Siquijor", "Bohol", "Cebu"])
-                      try gesture(135, 150)
-                      XCTAssertEqual(model.selection.selected.map(\.title), ["Siquijor", "Bohol", "Cebu"])
-
-                      let more = data + [CombineSource(id: UUID(), title: "Fourth", image: data[0].image),
-                                         CombineSource(id: UUID(), title: "Fifth", image: data[1].image)]
-                      model.selection = CombineSelection(more)
-                      pump(0.3)
-                      try gesture(129, 826, hold: 1.5)
-                      XCTAssertEqual(model.selection.selected.map(\.title), ["Bohol", "Siquijor", "Fourth", "Fifth", "Cebu"])
-                      try gesture(747, 12, hold: 1.5)
-                      XCTAssertEqual(model.selection.selected.map(\.id), more.map(\.id))
+          @MainActor
+          private final class TestWindow: NSWindow {
+              override func sendEvent(_ event: NSEvent) {
+                  if event.type == .leftMouseDown {
+                      print("Down at", event.locationInWindow, "key", isKeyWindow, "active", NSApp.isActive,
+                            "hit", String(describing: contentView?.hitTest(event.locationInWindow)))
                   }
+                  super.sendEvent(event)
+              }
+          }
+
+          @main
+          @MainActor
+          struct StripWindowCheck {
+              static func main() {
+                  let app = NSApplication.shared
+                  app.setActivationPolicy(.regular)
+                  Task { @MainActor in
+                      try? await Task.sleep(for: .milliseconds(300))
+                      await run()
+                  }
+                  app.run()
+              }
+
+              static func run() async {
+                  var failures = 0
+                  func XCTAssertEqual<T: Equatable>(_ actual: T, _ expected: T) {
+                      if actual != expected {
+                          failures += 1
+                          print("Expected", expected, "observed", actual)
+                      }
+                  }
+                  let app = NSApplication.shared
+                  let data = Samples.make().map { CombineSource(id: $0.id, title: $0.title, image: $0.rendered) }
+                  XCTAssertEqual(data.count, 3)
+                  let model = StripState(data)
+                  let host = NSHostingView(rootView: StripHost(model: model,
+                      thumbnails: Dictionary(uniqueKeysWithValues: data.map { ($0.id, $0.image) })))
+                  let window = TestWindow(contentRect: NSRect(x: 0, y: 0, width: 840, height: 226),
+                                        styleMask: [.titled, .closable], backing: .buffered, defer: false)
+                  window.isReleasedWhenClosed = false
+                  window.contentView = host
+                  window.center()
+                  window.makeKeyAndOrderFront(nil)
+                  app.activate(ignoringOtherApps: true)
+                  for _ in 0..<15 {
+                      try? await Task.sleep(for: .milliseconds(200))
+                      if window.isKeyWindow { break }
+                      window.makeKey()
+                      app.activate(ignoringOtherApps: true)
+                  }
+                  @MainActor func pump(_ seconds: Double) async {
+                      try? await Task.sleep(for: .seconds(seconds))
+                  }
+                  await pump(0.4)
+                  host.layoutSubtreeIfNeeded()
+                  print("Strip window", host.bounds, "key", window.isKeyWindow)
+                  var serial = 1
+                  @MainActor func point(_ type: NSEvent.EventType, _ x: CGFloat) async {
+                      serial += 1
+                      let event = NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: 125),
+                          modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                          windowNumber: window.windowNumber, context: nil, eventNumber: serial,
+                          clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)!
+                      app.postEvent(event, atStart: false)
+                      await pump(type == .leftMouseUp ? 0.26 : 0.055)
+                  }
+                  @MainActor func gesture(_ from: CGFloat, _ to: CGFloat, hold: Double = 0) async {
+                      await point(.leftMouseDown, from)
+                      if to != from {
+                          for n in 1...10 { await point(.leftMouseDragged, from + (to - from) * CGFloat(n) / 10) }
+                          if hold > 0 { await pump(hold) }
+                      }
+                      await point(.leftMouseUp, to)
+                      print("Gesture", from, to, "strip", model.selection.sources.map(\.title),
+                            "selected", model.selection.selected.map(\.title))
+                  }
+                  await gesture(420, 420)
+                  XCTAssertEqual(model.selection.selected.map(\.title), ["Cebu", "Siquijor"])
+                  await gesture(700, 135)
+                  XCTAssertEqual(model.selection.sources.map(\.title), ["Siquijor", "Cebu", "Bohol"])
+                  XCTAssertEqual(model.selection.selected.map(\.title), ["Siquijor", "Cebu"])
+                  await gesture(700, 420)
+                  XCTAssertEqual(model.selection.sources.map(\.title), ["Siquijor", "Bohol", "Cebu"])
+                  XCTAssertEqual(model.selection.selected.map(\.title), ["Siquijor", "Cebu"])
+                  await gesture(420, 420)
+                  XCTAssertEqual(model.selection.selected.map(\.title), ["Siquijor", "Bohol", "Cebu"])
+                  await gesture(135, 150)
+                  XCTAssertEqual(model.selection.selected.map(\.title), ["Siquijor", "Bohol", "Cebu"])
+
+                  let more = data + [CombineSource(id: UUID(), title: "Fourth", image: data[0].image),
+                                     CombineSource(id: UUID(), title: "Fifth", image: data[1].image)]
+                  model.selection = CombineSelection(more)
+                  await pump(0.4)
+                  await gesture(129, 826, hold: 1.8)
+                  XCTAssertEqual(model.selection.selected.map(\.title), ["Bohol", "Siquijor", "Fourth", "Fifth", "Cebu"])
+                  await gesture(747, 12, hold: 1.8)
+                  XCTAssertEqual(model.selection.selected.map(\.id), more.map(\.id))
+                  print("Strip window checks finished with", failures, "failures")
+                  exit(failures == 0 ? 0 : 1)
               }
           }
           SWIFT
-          swift test
-      - name: Render and validate the four sample views without publishing
-        run: |
-          set -euo pipefail
-          "$(swift build --show-bin-path)/SnipSnapSend" --sample-previews "$RUNNER_TEMP/samples"
-          for name in Editor Combine Result Hotkeys; do
-            test -s "$RUNNER_TEMP/samples/$name.png"
-            sips -g pixelWidth -g pixelHeight "$RUNNER_TEMP/samples/$name.png"
-          done
+          xcrun swiftc -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macosx14.0" Sources/SnipSnapSend/{CombineStrip,CombineLayout,Document,Markup,Samples}.swift "$RUNNER_TEMP/StripWindowCheck.swift" -o "$RUNNER_TEMP/StripWindowCheck"
+          python3 -c 'import subprocess,sys;sys.exit(subprocess.run([sys.argv[1]],timeout=65).returncode)' "$RUNNER_TEMP/StripWindowCheck"
