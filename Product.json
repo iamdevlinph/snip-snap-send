@@ -1,8 +1,8 @@
 {
-  "version": "0.6.0",
-  "commit": "5e7e41a08ba6ee504e5f9c98c97538ee01351a78",
+  "version": "0.7.0",
+  "commit": "b910f69be52f294dd3fbb30658474bc1449c688d",
   "shortcuts": {
-    "copyColor": "⌘C",
+    "copyColor": "Enter",
     "global": [
       [
         "Capture Region",
@@ -51,7 +51,7 @@
     "Combine.png": {
       "width": 1000,
       "height": 620,
-      "sha256": "d50b60b7c51d48f75a3723626051b2affc71eb8a0b3188bd2d936f27b48f8340"
+      "sha256": "bc43074c7011bbe79e7b5a119f315eb0bc0c490e098302e84041d33f9b649489"
     },
     "Result.png": {
       "width": 1000,
@@ -60,8 +60,8 @@
     },
     "Hotkeys.png": {
       "width": 516,
-      "height": 674,
-      "sha256": "aa59e877d2574683124011e8e98a7f4a2459cb7af2dc623fc73e77108e5ae26c"
+      "height": 639,
+      "sha256": "0cb4ef308cef81b650b9d2148c36ad7e5fd5647340205be0ec69563d00faeb35"
     }
   }
 }
