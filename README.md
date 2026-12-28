@@ -61,11 +61,13 @@ The app registers just the assigned shortcuts globally. Its shortcut recorder li
 ## Edit and combine
 
 1. Capture, open or paste images. Each tab keeps its own edits, zoom and undo history.
-2. Draw arrows, boxes, highlights and numbered steps. Use **Select** to move, resize, recolor or delete marks. Crop or blur an area, or use **Cover** to hide sensitive details under opaque black.
+2. Draw arrows, boxes, highlights and numbered steps. Choose **Text** and click the image to add a short label. Use **Select** to move, resize, recolor or delete marks. Crop or blur an area, or use **Cover** to hide sensitive details under opaque black.
 3. Choose **Combine**. All tabs start selected. Click a thumbnail to leave it out or click it again to include it. Drag any thumbnail left or right to reorder it. The numbers show the order of the selected images.
 4. Choose **Vertical** or **Horizontal**, then set the spacing, alignment and fill. Check the output dimensions and click **Combine**. The result opens in a new tab with the edits flattened. The original tabs keep their order and edits.
 
-Snip Snap Send processes images locally. To copy every new screenshot to the clipboard, open **Settings → Copy after capture**. This is off by default. **Save All** names PNGs from the local capture time in `yyyyMMdd-HHmmss` format and adds a number if a name is taken. **Delete All** offers to save tabs before closing them and leaves existing files alone. Editable annotations live in memory. Exported PNGs contain the visible edits.
+**Text labels.** Type a single line, choose a color and size, then press Return or click **Add Label**. The label moves inward if it would cross the edge of the image. Drag it with **Select** to position it. Double-click the label or select it and press Return to edit the wording. Change its size or color in the toolbar. Press Delete to remove it. Labels stay editable in their original tabs. Combined images, clipboard copies and exported PNGs include the visible labels as pixels.
+
+Snip Snap Send processes images locally. To copy every new screenshot to the clipboard, open **Settings → Copy after capture**. This is off by default. **Save All** names PNGs from the local capture time in `yyyyMMdd-HHmmss` format and adds a number if a name is taken. **Delete All** offers to save tabs before closing them and leaves existing files alone. Editable annotations live in memory. Open, Paste and Combine support up to 64 megapixels and 32,768 pixels per side.
 
 | Editor command | Shortcut |
 | --- | --- |
@@ -103,7 +105,7 @@ swift test
 bash launch.command
 ```
 
-The launcher creates an app in `dist/`. Run `bash package.command` to build and verify the universal DMG and ZIP. Local builds use ad hoc signing and skip notarization. Import and Combine support up to 64 megapixels and 32,768 pixels per side. See the [release guide](.agents/skills/snip-snap-send-release/SKILL.md) for the `macos-release` environment, Developer ID signing, notarization and Sparkle updates.
+The launcher creates an app in `dist/`. Run `bash package.command` to build and verify the universal DMG and ZIP. Local builds use ad hoc signing and skip notarization. See the [release guide](.agents/skills/snip-snap-send-release/SKILL.md) for the `macos-release` environment, Developer ID signing, notarization and Sparkle updates.
 
 ## License
 
