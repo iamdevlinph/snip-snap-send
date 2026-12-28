@@ -27,6 +27,9 @@ struct WorkspaceView: View {
         .sheet(item: $workspace.request) { request in
             CombineSheet(sources: request.sources, onCreate: workspace.addCombined)
         }
+        .sheet(item: $workspace.labelRequest) { request in
+            LabelSheet(request: request, onSave: workspace.saveLabel)
+        }
     }
 
     private var header: some View {
@@ -183,7 +186,7 @@ struct WorkspaceView: View {
                         Text(tool.rawValue).font(.system(size: 11, weight: .medium))
                     }
                     .foregroundStyle(tool == tab.tool ? Color.accentColor : Color.primary)
-                    .frame(width: 57, height: 46)
+                    .frame(width: 52, height: 46)
                     .background(Color.accentColor.opacity(tool == tab.tool ? 0.13 : 0),
                                 in: RoundedRectangle(cornerRadius: 7))
                     .contentShape(Rectangle())
@@ -205,43 +208,37 @@ struct WorkspaceView: View {
     private func palette(_ tab: CaptureTab) -> some View {
         let tool = tab.selection?.tool ?? tab.tool
         let ink = tab.selection?.ink ?? tab.ink
-        let width = tab.selection?.width ?? tab.width
-        let hasWidth = [.arrow, .box, .step, .blur].contains(tool)
+        let text = tool == .text
+        let width = text ? (tab.selection?.fontSize ?? tab.fontSize) : (tab.selection?.width ?? tab.width)
+        let hasWidth = [.arrow, .box, .step, .blur, .text].contains(tool)
         return HStack(spacing: 7) {
-            HStack(spacing: 5) {
-                ForEach(Ink.allCases, id: \.self) { choice in
-                    Button {
-                        workspace.change(tab.id) { document in
-                            document.ink = choice
-                            if var mark = document.selection {
-                                mark.ink = choice
-                                try document.apply(mark)
-                            }
-                        }
-                    } label: {
-                        Circle().fill(Color(cgColor: choice.color)).frame(width: 15, height: 15)
-                            .overlay(Circle().stroke(.black.opacity(0.16), lineWidth: 0.75))
-                            .padding(3)
-                            .overlay(Circle().stroke(Color.primary.opacity(ink == choice ? 0.8 : 0), lineWidth: 1.5))
+            InkPicker(selected: ink) { choice in
+                workspace.change(tab.id) { document in
+                    document.ink = choice
+                    if var mark = document.selection {
+                        mark.ink = choice
+                        try document.apply(mark)
                     }
-                    .buttonStyle(.plain).help(choice.rawValue).accessibilityLabel(choice.rawValue)
                 }
             }
-            .disabled(![Tool.arrow, .box, .step, .highlight].contains(tool))
+            .disabled(![Tool.arrow, .box, .step, .highlight, .text].contains(tool))
             Menu {
-                ForEach([2, 5, 9, 14], id: \.self) { value in
+                ForEach(text ? LabelLayout.sizes : [2, 5, 9, 14], id: \.self) { value in
                     Button("\(value) px") {
                         workspace.change(tab.id) { document in
-                            document.width = CGFloat(value)
+                            if text { document.fontSize = CGFloat(value) }
+                            else { document.width = CGFloat(value) }
                             if var mark = document.selection {
-                                mark.width = CGFloat(value)
+                                if text { mark.fontSize = CGFloat(value) }
+                                else { mark.width = CGFloat(value) }
                                 try document.apply(mark)
                             }
                         }
                     }
                 }
             } label: { Text("\(Int(width)) px") }
-            .frame(width: 74).disabled(!hasWidth).help("Stroke width, step size or blur strength")
+            .frame(width: 74).disabled(!hasWidth)
+            .help(text ? "Text size" : "Stroke width, step size or blur strength")
         }
     }
 
@@ -256,7 +253,8 @@ struct WorkspaceView: View {
                     tab: tab,
                     onSelect: { selection in workspace.change(tab.id) { $0.selected = selection } },
                     onCommit: { mark in workspace.change(tab.id) { try $0.apply(mark) } },
-                    onDelete: { workspace.change(tab.id) { try $0.removeSelection() } }
+                    onDelete: { workspace.change(tab.id) { try $0.removeSelection() } },
+                    onEditText: { point, mark in workspace.editLabel(in: tab.id, at: point, existing: mark) }
                 )
                 .frame(width: size.width * scale, height: size.height * scale)
                 // Keep the bitmap in SwiftUI's render tree. AppKit draws only
@@ -299,7 +297,10 @@ struct WorkspaceView: View {
                 Text("\(tab.rendered.width) × \(tab.rendered.height) px").monospacedDigit().fixedSize()
                 Divider().frame(height: 14)
             }
-            let message = workspace.notice ?? workspace.active?.tool.hint ?? "Ready"
+            let editingLabel = workspace.active?.selection?.tool == .text
+            let message = workspace.notice ?? (editingLabel
+                ? "Drag to move. Double-click or press Return to edit. Delete removes the label."
+                : workspace.active?.tool.hint ?? "Ready")
             Text(message)
                 .foregroundStyle(.secondary).lineLimit(1)
                 .help(message)

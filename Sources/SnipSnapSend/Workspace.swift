@@ -33,6 +33,7 @@ final class Workspace: ObservableObject {
     @Published private(set) var activeID: UUID?
     @Published private(set) var capturing = false
     @Published var request: CombineRequest?
+    @Published var labelRequest: LabelRequest?
     @Published var notice: String?
     private let defaults: UserDefaults
     @Published var autoCopy: Bool {
@@ -69,7 +70,7 @@ final class Workspace: ObservableObject {
     private var composite = 0
 
     var active: CaptureTab? { tabs.first { $0.id == activeID } }
-    var busy: Bool { capturing || request != nil }
+    var busy: Bool { capturing || request != nil || labelRequest != nil }
 
     private func report(_ message: String) {
         noticeTimer?.cancel()
@@ -119,6 +120,22 @@ final class Workspace: ObservableObject {
 
     func undo() { change { try $0.undo() } }
     func redo() { change { try $0.redo() } }
+
+    func editLabel(in id: UUID, at point: CGPoint, existing: Mark?) {
+        guard !busy, let tab = active, tab.id == id else { return }
+        let mark = existing ?? Mark(tool: .text, start: point, end: point, ink: tab.ink,
+                                    width: 0, fontSize: tab.fontSize)
+        labelRequest = LabelRequest(tabID: id, mark: mark, viewport: tab.viewport)
+    }
+
+    func saveLabel(_ mark: Mark) {
+        guard let request = labelRequest, request.mark.id == mark.id else { return }
+        labelRequest = nil
+        change(request.tabID) { tab in
+            try tab.apply(mark)
+            tab.ink = mark.ink
+        }
+    }
 
     func showEditor() {
         editor?.show()
@@ -236,15 +253,18 @@ final class Workspace: ObservableObject {
         if !problems.isEmpty { alert("Some images couldn’t be opened", problems.joined(separator: "\n")) }
     }
 
-    func pasteImage() {
+    func pasteImage(from pasteboard: NSPasteboard = .general) {
         guard !busy else { return }
-        guard let pasted = NSImage(pasteboard: .general),
-              let image = pasted.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-            report("Copy an image to paste it into a new tab.")
-            return
+        do {
+            guard let image = try ImageFiles.pastedImage(from: pasteboard) else {
+                report("Copy an image to paste it into a new tab.")
+                return
+            }
+            serial += 1
+            add(CaptureTab(image, title: "Pasted \(serial)"))
+        } catch {
+            report(error.localizedDescription)
         }
-        serial += 1
-        add(CaptureTab(image, title: "Pasted \(serial)"))
     }
 
     func copyImage() {

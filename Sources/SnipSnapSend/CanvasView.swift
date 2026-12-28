@@ -6,6 +6,7 @@ struct CanvasView: NSViewRepresentable {
     let onSelect: (UUID?) -> Void
     let onCommit: (Mark) -> Void
     let onDelete: () -> Void
+    let onEditText: (CGPoint, Mark?) -> Void
 
     func makeNSView(context: Context) -> Surface { Surface(self) }
 
@@ -95,6 +96,11 @@ struct CanvasView: NSViewRepresentable {
             endDrag()
             let location = convert(event.locationInWindow, from: nil)
             let p = pixel(location)
+            if tab.tool == .text {
+                let target = hitMark(at: p)
+                canvas.onEditText(p, target?.tool == .text ? target : nil)
+                return
+            }
             if tab.tool != .select {
                 let mark = Mark(tool: tab.tool, start: p, end: p, ink: tab.ink, width: tab.width,
                                 number: tab.tool == .step ? tab.edits.nextStep : 0)
@@ -104,7 +110,7 @@ struct CanvasView: NSViewRepresentable {
 
             // A visible handle wins over a mark behind it. The hit target stays
             // the same size in screen points at every zoom level.
-            if let mark = tab.selection, mark.tool != .step {
+            if let mark = tab.selection, mark.hasHandles {
                 let a = local(mark.start), b = local(mark.end)
                 let da = hypot(location.x - a.x, location.y - a.y)
                 let db = hypot(location.x - b.x, location.y - b.y)
@@ -116,6 +122,10 @@ struct CanvasView: NSViewRepresentable {
             }
             let target = hitMark(at: p)
             if let mark = target {
+                if mark.tool == .text, event.clickCount == 2 {
+                    canvas.onEditText(p, mark)
+                    return
+                }
                 drag = Drag(action: .move, anchor: p, original: mark, preview: mark)
             }
             canvas.onSelect(target?.id)
@@ -176,6 +186,11 @@ struct CanvasView: NSViewRepresentable {
         override func keyDown(with event: NSEvent) {
             if event.keyCode == 53 {
                 cancelOperation(nil)
+            } else if (event.keyCode == 36 || event.keyCode == 76),
+                      event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
+                      let mark = tab.selection, mark.tool == .text {
+                endDrag()
+                canvas.onEditText(mark.start, mark)
             } else if (event.keyCode == 51 || event.keyCode == 117),
                       event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
                       tab.tool == .select, tab.selection != nil {
@@ -194,7 +209,7 @@ struct CanvasView: NSViewRepresentable {
 
             if tab.tool == .select {
                 if let mark = drag?.preview ?? tab.selection {
-                    outline(mark, handles: mark.tool != .step, in: context)
+                    outline(mark, handles: mark.hasHandles, in: context)
                 }
                 return
             }

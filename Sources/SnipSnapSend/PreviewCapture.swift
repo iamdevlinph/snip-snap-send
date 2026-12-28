@@ -46,6 +46,13 @@ enum PreviewCapture {
         guard night.edits.marks.count == 1, night.canRedo else { throw Failure.history }
         try night.redo()
         guard night.edits.marks.count == 2 else { throw Failure.history }
+        let label = CGPoint(x: 770, y: 80)
+        try night.apply(Mark(tool: .text, start: label, end: label, ink: night.ink,
+                             width: 0, text: "Crescent moon", fontSize: 32))
+        guard night.selection?.text == "Crescent moon",
+              let bounds = night.selection?.bounds, night.viewport.contains(bounds) else { throw Failure.samples }
+        night.selected = nil
+        night.tool = .arrow
         tabs[2] = night
         for tab in tabs { workspace.add(tab) }
 

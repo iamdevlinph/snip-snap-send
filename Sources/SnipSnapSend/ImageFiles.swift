@@ -1,4 +1,4 @@
-import CoreGraphics
+import AppKit
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -47,8 +47,37 @@ enum ImageFiles {
     static func load(_ url: URL) throws -> CGImage {
         let failure = FileError.unreadable(url.lastPathComponent)
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard url.isFileURL, let source = CGImageSourceCreateWithURL(url as CFURL, options),
-              CGImageSourceGetCount(source) > 0,
+        guard url.isFileURL, let source = CGImageSourceCreateWithURL(url as CFURL, options) else { throw failure }
+        return try decode(source, failure: failure)
+    }
+
+    @MainActor
+    static func pastedImage(from board: NSPasteboard) throws -> CGImage? {
+        // Read raster dimensions before asking AppKit for a full-size bitmap.
+        let types: [NSPasteboard.PasteboardType] = [.png, .init(UTType.jpeg.identifier),
+            .init(UTType.heic.identifier), .init(UTType.gif.identifier), .tiff]
+        if let type = board.availableType(from: types), let data = board.data(forType: type) {
+            let options = [kCGImageSourceShouldCache: false] as CFDictionary
+            let failure = FileError.unreadable("Clipboard")
+            guard let source = CGImageSourceCreateWithData(data as CFData, options) else { throw failure }
+            return try decode(source, failure: failure)
+        }
+
+        // Preserve AppKit's support for other representations, including vectors.
+        guard let pasted = NSImage(pasteboard: board) else { return nil }
+        guard let width = Int(exactly: pasted.size.width.rounded(.up)),
+              let height = Int(exactly: pasted.size.height.rounded(.up)) else { throw FileError.tooLarge }
+        try validateSize(width: width, height: height)
+        for rep in pasted.representations where rep.pixelsWide > 0 && rep.pixelsHigh > 0 {
+            try validateSize(width: rep.pixelsWide, height: rep.pixelsHigh)
+        }
+        guard let image = pasted.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        try validateSize(width: image.width, height: image.height)
+        return image
+    }
+
+    private static func decode(_ source: CGImageSource, failure: FileError) throws -> CGImage {
+        guard CGImageSourceGetCount(source) > 0,
               let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
               let width = info[kCGImagePropertyPixelWidth as String] as? Int,
               let height = info[kCGImagePropertyPixelHeight as String] as? Int else { throw failure }
