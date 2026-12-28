@@ -96,4 +96,63 @@ final class MarkupTests: XCTestCase {
         }
         XCTAssertGreaterThan(darkPixels, 5)
     }
+
+    func testTextUsesRenderedGlyphsAndClampsToCropAcrossEdits() throws {
+        var tab = CaptureTab(try sample(), title: "Test")
+        try tab.apply(mark(.crop, 10, 12, 106, 88))
+        var label = Mark(tool: .text, start: CGPoint(x: 105, y: 87), end: .zero,
+                         ink: .gold, width: 0, text: "Hi", fontSize: 20)
+        try tab.apply(label)
+        label = try XCTUnwrap(tab.selection)
+        XCTAssertEqual(label.bounds.maxX, tab.viewport.maxX)
+        XCTAssertEqual(label.bounds.maxY, tab.viewport.maxY)
+        XCTAssertTrue(label.contains(label.start, tolerance: 0))
+        XCTAssertFalse(label.hasHandles)
+        let x0 = Int(label.start.x - tab.viewport.minX)
+        let y0 = Int(label.start.y - tab.viewport.minY)
+        XCTAssertEqual(try pixel(tab.rendered, x0 - 1, y0), white)
+        var dark = 0, gold = 0
+        for y in y0..<tab.rendered.height {
+            for x in x0..<tab.rendered.width {
+                let p = try pixel(tab.rendered, x, y)
+                if p[0] < 60 && p[1] < 60 { dark += 1 }
+                if p[0] > 240 && p[1] > 175 && p[2] < 60 { gold += 1 }
+            }
+        }
+        XCTAssertGreaterThan(dark, 10)
+        XCTAssertGreaterThan(gold, 100)
+        tab.markSaved()
+        let old = label
+        label.text = "Café"
+        label.fontSize = 24
+        label.ink = .violet
+        try tab.apply(label)
+        XCTAssertEqual(tab.edits.marks.count, 1)
+        XCTAssertEqual(tab.selection?.id, old.id)
+        XCTAssertTrue(tab.viewport.contains(try XCTUnwrap(tab.selection).bounds))
+        XCTAssertTrue(tab.dirty)
+        try tab.undo()
+        XCTAssertEqual(tab.edits.marks, [old])
+        XCTAssertFalse(tab.dirty)
+        try tab.redo()
+        XCTAssertEqual(tab.edits.marks.first?.text, "Café")
+        tab.selected = old.id
+        try tab.removeSelection()
+        XCTAssertTrue(tab.edits.marks.isEmpty)
+        try tab.undo()
+        XCTAssertEqual(tab.edits.marks.first?.fontSize, 24)
+    }
+
+    func testInvalidOrOversizedLabelsLeaveImageAndHistoryIntact() throws {
+        var tab = CaptureTab(try sample(), title: "Test", fromFile: true)
+        var label = Mark(tool: .text, start: .zero, end: .zero, ink: .white, width: 0, text: "   ")
+        try tab.apply(label)
+        label.text = "A\nB"
+        XCTAssertThrowsError(try tab.apply(label))
+        label.text = "This is too wide for a small image"
+        XCTAssertThrowsError(try tab.apply(label))
+        XCTAssertFalse(tab.dirty)
+        XCTAssertFalse(tab.canUndo)
+        XCTAssertTrue(tab.edits.marks.isEmpty)
+    }
 }

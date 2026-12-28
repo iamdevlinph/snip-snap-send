@@ -86,6 +86,8 @@ enum Markup {
         case .highlight:
             context.setAlpha(0.36)
             context.fill(rect)
+        case .text:
+            LabelLayout(mark).draw(in: context, at: rect.origin, ink: mark.ink)
         case .arrow:
             let start = CGPoint(x: mark.start.x, y: imageHeight - mark.start.y)
             let tip = CGPoint(x: mark.end.x, y: imageHeight - mark.end.y)

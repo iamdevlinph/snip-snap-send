@@ -2,7 +2,7 @@ import AppKit
 
 enum Tool: String, CaseIterable {
     case select = "Select", arrow = "Arrow", box = "Box", highlight = "Highlight"
-    case step = "Step", blur = "Blur", cover = "Cover", crop = "Crop"
+    case step = "Step", text = "Text", blur = "Blur", cover = "Cover", crop = "Crop"
 
     var symbol: String {
         switch self {
@@ -11,6 +11,7 @@ enum Tool: String, CaseIterable {
         case .box: return "rectangle"
         case .highlight: return "highlighter"
         case .step: return "1.circle"
+        case .text: return "textformat"
         case .blur: return "drop.halffull"
         case .cover: return "rectangle.fill"
         case .crop: return "crop"
@@ -24,6 +25,7 @@ enum Tool: String, CaseIterable {
         case .box: return "Drag to outline an area."
         case .highlight: return "Drag to highlight an area."
         case .step: return "Click to add a numbered step."
+        case .text: return "Click to place a label or click an existing label to edit it."
         case .blur: return "Drag to blur. Use Cover for sensitive details."
         case .cover: return "Drag to cover an area with solid black."
         case .crop: return "Drag to crop. Undo restores the full image."
@@ -58,6 +60,10 @@ struct Mark: Identifiable, Equatable {
     var ink: Ink
     var width: CGFloat
     var number: Int = 0
+    var text = ""
+    var fontSize: CGFloat = LabelLayout.defaultSize
+
+    var hasHandles: Bool { tool != .step && tool != .text }
 
     var rect: CGRect {
         CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
@@ -73,6 +79,7 @@ struct Mark: Identifiable, Equatable {
     var valid: Bool {
         switch tool {
         case .step: return true
+        case .text: return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .select: return false
         case .arrow: return hypot(end.x - start.x, end.y - start.y) >= 3
         default: return rect.width >= 2 && rect.height >= 2
@@ -114,6 +121,7 @@ struct CaptureTab: Identifiable {
     var tool: Tool = .arrow
     var ink: Ink = .coral
     var width: CGFloat = 5
+    var fontSize: CGFloat = LabelLayout.defaultSize
     var zoom: CGFloat?
     var selected: UUID?
 
@@ -163,9 +171,18 @@ struct CaptureTab: Identifiable {
         selected = nil
     }
 
-    mutating func apply(_ mark: Mark) throws {
+    mutating func apply(_ input: Mark) throws {
+        var mark = input
         guard mark.valid else { return }
         var next = edits
+        if mark.tool == .text {
+            let old = edits.marks.first { $0.id == mark.id }
+            // A crop can hide part of a label. Moving or recoloring it should
+            // preserve its geometry, just as for other marks.
+            if old?.text != mark.text || old?.fontSize != mark.fontSize {
+                mark = try mark.fittingLabel(in: viewport)
+            }
+        }
         if mark.tool == .crop {
             let area = mark.rect.integral.intersection(viewport)
             guard area.width >= 2, area.height >= 2 else { return }
@@ -177,6 +194,10 @@ struct CaptureTab: Identifiable {
         }
         try commit(next)
         if mark.tool == .crop { tool = .select }
+        if mark.tool == .text {
+            tool = .select
+            fontSize = mark.fontSize
+        }
         if tool == .select && mark.tool != .crop { selected = mark.id }
     }
 

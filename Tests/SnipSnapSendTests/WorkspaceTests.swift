@@ -4,6 +4,86 @@ import SwiftUI
 @testable import SnipSnapSend
 
 final class WorkspaceTests: XCTestCase {
+    func testCanvasClickDragAndDoubleClickUseImageCoordinatesForText() async throws {
+        try await MainActor.run {
+            _ = NSApplication.shared
+            var tab = CaptureTab(try Self.image(), title: "Click")
+            tab.tool = .text
+            var edited: Mark?
+            var clicked: CGPoint?
+            var moved: Mark?
+            let view = CanvasView(tab: tab, onSelect: { _ in }, onCommit: { moved = $0 },
+                                  onDelete: {}, onEditText: { clicked = $0; edited = $1 })
+            let surface = CanvasView.Surface(view)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 200),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = surface
+            defer { window.close() }
+            @MainActor func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat, clicks: Int = 1) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: y), modifierFlags: [],
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                    clickCount: clicks, pressure: 0))
+            }
+            surface.mouseDown(with: try mouse(.leftMouseDown, 40, 160))
+            XCTAssertNil(edited)
+            let point = try XCTUnwrap(clicked)
+            XCTAssertEqual(point, CGPoint(x: 20, y: 20))
+            try tab.apply(Mark(tool: .text, start: point, end: point, ink: .gold, width: 0, text: "A", fontSize: 16))
+            let selected = CanvasView(tab: tab, onSelect: view.onSelect, onCommit: view.onCommit,
+                                  onDelete: view.onDelete, onEditText: view.onEditText)
+            surface.update(selected)
+            surface.mouseDown(with: try mouse(.leftMouseDown, 54, 146, clicks: 2))
+            XCTAssertEqual(edited?.id, tab.selection?.id)
+            surface.mouseDown(with: try mouse(.leftMouseDown, 54, 146))
+            surface.mouseDragged(with: try mouse(.leftMouseDragged, 74, 136))
+            surface.mouseUp(with: try mouse(.leftMouseUp, 74, 136))
+            XCTAssertEqual(moved?.start, CGPoint(x: 30, y: 25))
+            XCTAssertEqual(moved?.bounds.size, tab.selection?.bounds.size)
+        }
+    }
+
+    func testLabelsCanBeCancelledAndEditedBeforeCombining() async throws {
+        try await MainActor.run {
+            let workspace = Workspace()
+            let tab = CaptureTab(try Self.image(), title: "First", fromFile: true)
+            workspace.add(tab)
+            let point = CGPoint(x: 8, y: 12)
+            workspace.editLabel(in: tab.id, at: point, existing: nil)
+            XCTAssertTrue(workspace.busy)
+            workspace.labelRequest = nil
+            XCTAssertFalse(try XCTUnwrap(workspace.active).dirty)
+            workspace.editLabel(in: tab.id, at: point, existing: nil)
+            var label = try XCTUnwrap(workspace.labelRequest?.mark)
+            label.text = "Here"
+            label.fontSize = 16
+            label.ink = .blue
+            workspace.saveLabel(label)
+            XCTAssertFalse(workspace.busy)
+            XCTAssertEqual(workspace.active?.tool, .select)
+            let first = try XCTUnwrap(workspace.active?.selection)
+            workspace.editLabel(in: tab.id, at: point, existing: first)
+            label = try XCTUnwrap(workspace.labelRequest?.mark)
+            label.text = "Start"
+            workspace.saveLabel(label)
+            XCTAssertEqual(workspace.active?.edits.marks.count, 1)
+            XCTAssertEqual(workspace.active?.selection?.text, "Start")
+            workspace.add(CaptureTab(tab.original, title: "Second"))
+            workspace.combine()
+            let sources = try XCTUnwrap(workspace.request?.sources)
+            let combined = try CombineLayout(sources, direction: .vertical, gap: 0).render()
+            let pixel = try XCTUnwrap(combined.cropping(to: CGRect(x: 11, y: 16, width: 1, height: 1)))
+            let color = try XCTUnwrap(NSBitmapImageRep(cgImage: pixel).colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB))
+            XCTAssertGreaterThan(color.blueComponent, color.redComponent)
+            workspace.request = nil
+            workspace.addCombined(combined)
+            XCTAssertTrue(try XCTUnwrap(workspace.active).edits.marks.isEmpty)
+            workspace.activate(tab.id)
+            workspace.undo()
+            XCTAssertEqual(workspace.active?.edits.marks, [first])
+        }
+    }
+
     func testCaptureOnAnotherSpaceReusesEditorContentAndTabHistory() async throws {
         try await MainActor.run {
             _ = NSApplication.shared

@@ -1,4 +1,4 @@
-import CoreGraphics
+import AppKit
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -108,5 +108,45 @@ final class ImageFilesTests: XCTestCase {
         XCTAssertThrowsError(try ImageFiles.validateSize(width: 32_769, height: 1))
         XCTAssertThrowsError(try ImageFiles.validateSize(width: 0, height: 1))
         XCTAssertThrowsError(try ImageFiles.validateSize(width: Int.max, height: Int.max))
+    }
+
+    func testPasteRejectsOversizedPNGAndPreservesTheCurrentTab() async throws {
+        try await MainActor.run {
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            let workspace = Workspace()
+            let original = CaptureTab(try sample(), title: "Keep this")
+            workspace.add(original)
+            // Exercise the side limit with only one row of generated pixels.
+            let wide = try XCTUnwrap(bitmap(32_769, 1).makeImage())
+            XCTAssertTrue(board.setData(try ImageFiles.png(wide), forType: .png))
+            workspace.pasteImage(from: board)
+            XCTAssertEqual(workspace.tabs.map(\.id), [original.id])
+            XCTAssertTrue(workspace.notice?.contains("64 megapixels") == true)
+            board.clearContents()
+            XCTAssertTrue(board.setData(try ImageFiles.png(sample(transparent: true)), forType: .png))
+            workspace.pasteImage(from: board)
+            XCTAssertEqual(workspace.tabs.count, 2)
+            let pasted = try XCTUnwrap(workspace.active)
+            XCTAssertEqual(pasted.title, "Pasted 1")
+            XCTAssertEqual(pasted.rendered.width, 96)
+            XCTAssertEqual(try rgba(pasted.rendered, 72, 32)[3], 0)
+        }
+    }
+
+    func testPastingTIFFAndNonImageData() async throws {
+        try await MainActor.run {
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            let data = try XCTUnwrap(NSBitmapImageRep(cgImage: sample()).tiffRepresentation)
+            XCTAssertTrue(board.setData(data, forType: .tiff))
+            XCTAssertEqual(try ImageFiles.pastedImage(from: board)?.height, 64)
+            board.clearContents()
+            XCTAssertTrue(board.setString("No picture", forType: .string))
+            XCTAssertNil(try ImageFiles.pastedImage(from: board))
+            board.clearContents()
+            XCTAssertTrue(board.setData(Data("Not an image".utf8), forType: .png))
+            XCTAssertThrowsError(try ImageFiles.pastedImage(from: board))
+        }
     }
 }
