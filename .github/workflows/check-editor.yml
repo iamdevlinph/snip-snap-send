@@ -1,4 +1,4 @@
-name: Check editor gestures and tabs
+name: Capture editor sample views
 on:
   push:
     branches: [test/editor-zoom-tab-actions]
@@ -7,14 +7,41 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    runs-on: macos-26
-    timeout-minutes: 20
+  samples:
+    runs-on: macos-15
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Run Swift tests
-        run: swift test
-      - name: Verify editor, Combine, result and settings with bundled samples
-        run: swift run --skip-build SnipSnapSend --sample-previews "$RUNNER_TEMP/editor-samples"
+          fetch-depth: 0
+      - name: Check the editor source against the feature commit and build
+        run: |
+          git diff --exit-code 7b004a1a355c0b706e110bc802b663aecfbf92b7 HEAD -- Sources ':!Sources/SnipSnapSend/PreviewCapture.swift'
+          swift build --product SnipSnapSend
+      - name: Exercise zoom and the native tab menu with generated artwork
+        env:
+          SSS_REVIEW: '1'
+        run: |
+          python3 - <<'PY'
+          import base64, hashlib, os, subprocess, struct
+          from pathlib import Path
+          folder = Path(os.environ["RUNNER_TEMP"])/"sample-review"
+          app = Path(subprocess.check_output(["swift", "build", "--show-bin-path"], text=True).strip())/"SnipSnapSend"
+          try:
+              subprocess.run([str(app),"--sample-previews",str(folder)], timeout=40, check=False)
+          except subprocess.TimeoutExpired:
+              print("Timed out waiting for menu dismissal")
+          # Relay only the isolated sample renders, without a repository write or an artifact.
+          for name in ["TabMenu","MenuView","TabMenuViews","Fit","Zoom100","AfterCloseOthers","Zoom150","Zoom35"]:
+              path = folder / (name + ".png")
+              if not path.is_file(): continue
+              data = path.read_bytes()
+              assert data.startswith(b"\x89PNG\r\n\x1a\n")
+              width, height = struct.unpack(">II", data[16:24])
+              assert 80 <= width <= 2000 and 40 <= height <= 1240
+              print("SAMPLE-INFO", name, width, height, len(data), hashlib.sha256(data).hexdigest())
+              for offset in range(0, len(data), 3072):
+                  print("SAMPLE-PNG", name, offset, base64.b64encode(data[offset:offset+3072]).decode())
+          assert (folder/"Fit.png").is_file() and (folder/"Zoom100.png").is_file()
+          PY

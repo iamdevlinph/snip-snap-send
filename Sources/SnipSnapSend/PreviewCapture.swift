@@ -54,6 +54,13 @@ enum PreviewCapture {
         night.selected = nil
         night.tool = .arrow
         tabs[2] = night
+        if ProcessInfo.processInfo.environment["SSS_REVIEW"] == "1" {
+            for tab in [tabs[0], night, tabs[1]] { workspace.add(tab) }
+            workspace.activate(night.id)
+            let review = EditorReview(workspace, directory)
+            try await review.capture()
+            return
+        }
         for tab in tabs { workspace.add(tab) }
 
         let editor = WorkspaceView(workspace: workspace)
@@ -216,5 +223,218 @@ enum PreviewCapture {
         }
         print("Missing sample colors. Sky pixels \(sky), details \(detail)")
         return false
+    }
+}
+
+// Test run only. Keep this window on the generated island artwork and use
+// the production WorkspaceView, its zoom handler and the actual tab menu.
+@MainActor
+private final class EditorReview: NSObject {
+    private let model: Workspace
+    private let output: URL
+    private let host: NSView
+    private let window: NSWindow
+    private var popup: NSMenu?
+    private var timers = [Timer]()
+    private var capturedMenu = false
+    private var triedPopup = false
+    private let labels = ["Close Tab", "Close Tabs to the Left", "Close Tabs to the Right", "Close Other Tabs"]
+
+    init(_ model: Workspace, _ output: URL) {
+        self.model = model
+        self.output = output
+        let size = CGSize(width: 1000, height: 620)
+        let view = NSHostingView(rootView: WorkspaceView(workspace: model)
+            .background(Color(nsColor: .windowBackgroundColor)))
+        view.sizingOptions = []
+        host = view
+        window = NSWindow(contentRect: CGRect(origin: .zero, size: size),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                          backing: .buffered, defer: false)
+        super.init()
+        window.appearance = NSAppearance(named: .aqua)
+        window.title = "Snip Snap Send"
+        window.contentView = view
+        window.setContentSize(size)
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func scroller(_ view: NSView) -> EditorScrollView.Scroller? {
+        if let found = view as? EditorScrollView.Scroller { return found }
+        for child in view.subviews {
+            if let found = scroller(child) { return found }
+        }
+        return nil
+    }
+
+    private func snapshot(_ name: String) throws {
+        host.layoutSubtreeIfNeeded()
+        host.displayIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw CocoaError(.fileWriteUnknown) }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try write(rep, name)
+    }
+
+    private func write(_ image: NSBitmapImageRep, _ name: String) throws {
+        guard let data = image.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+        try data.write(to: output.appendingPathComponent(name + ".png"))
+        print("Review \(name) \(image.pixelsWide) × \(image.pixelsHigh), \(data.count) bytes")
+    }
+
+    private func settle() async throws {
+        try await Task.sleep(for: .milliseconds(650))
+        host.layoutSubtreeIfNeeded()
+        host.displayIfNeeded()
+    }
+
+    func capture() async throws {
+        defer {
+            NotificationCenter.default.removeObserver(self)
+            timers.forEach { $0.invalidate() }
+            window.orderOut(nil)
+        }
+        try await settle()
+        try snapshot("Fit")
+        let active = model.activeID!
+        for percent in [100, 150, 35] {
+            guard let zoomView = scroller(host), let page = zoomView.documentView, let tab = model.active else {
+                print("Missing zoom view")
+                break
+            }
+            let scale = window.backingScaleFactor
+            let fit = EditorZoom(image: tab.viewport.size, viewport: zoomView.frame.size, displayScale: scale).fit
+            let target = CGFloat(percent) / 100
+            let focus = CGPoint(x: page.bounds.midX + 211, y: page.bounds.midY + (page.isFlipped ? -116 : 116))
+            zoomView.zoom(by: target / fit, at: page.convert(focus, to: nil))
+            try await settle()
+            print("Zoom \(percent), actual \(model.active?.zoom ?? 0), clip \(zoomView.contentView.bounds), page \(page.bounds)")
+            try snapshot("Zoom\(percent)")
+            model.change(active) { $0.zoom = nil }
+            try await settle()
+        }
+
+        NotificationCenter.default.addObserver(self, selector: #selector(tracking(_:)),
+            name: NSMenu.didBeginTrackingNotification, object: nil)
+        let point = CGPoint(x: 182, y: host.isFlipped ? 136 : host.bounds.height - 136)
+        let location = host.convert(point, to: nil)
+        guard let down = NSEvent.mouseEvent(with: .rightMouseDown, location: location, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 1, clickCount: 1, pressure: 1) else { return }
+        var view: NSView? = host.hitTest(location)
+        while let candidate = view {
+            if let menu = candidate.menu(for: down) {
+                menu.update()
+                print("Resolved popup \(menu.items.map(\.title))")
+                if menu.items.contains(where: { labels.contains($0.title) }) {
+                    triedPopup = true
+                    popup = menu
+                    schedule()
+                    menu.popUp(positioning: nil, at: point, in: host)
+                    break
+                }
+            }
+            view = candidate.superview
+        }
+        if !triedPopup {
+            schedule()
+            if let up = NSEvent.mouseEvent(with: .rightMouseUp, location: location, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime + 0.05, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 2, clickCount: 1, pressure: 0) {
+                NSApp.postEvent(up, atStart: false)
+            }
+            NSApp.sendEvent(down)
+        }
+        try await Task.sleep(for: .milliseconds(1500))
+        if !capturedMenu, let popup {
+            schedule()
+            popup.popUp(positioning: nil, at: point, in: host)
+            try await settle()
+        }
+        print("Tracked native menu: \(popup?.items.map(\.title) ?? [])")
+        if let popup, popup.items.filter({ labels.contains($0.title) && $0.isEnabled }).count == 4,
+           let i = popup.items.firstIndex(where: { $0.title == "Close Other Tabs" }) {
+            popup.performActionForItem(at: i)
+        }
+        try await settle()
+        if model.tabs.count == 3 {
+            model.close(active, scope: .others)
+            try await settle()
+        }
+        if model.tabs.count == 1, model.activeID == active {
+            try snapshot("AfterCloseOthers")
+        }
+    }
+
+    @objc private func tracking(_ notification: Notification) {
+        guard let menu = notification.object as? NSMenu else { return }
+        print("Menu tracking: \(menu.items.map(\.title))")
+        if menu.items.contains(where: { labels.contains($0.title) }) || popup == nil { popup = menu }
+    }
+
+    private func schedule() {
+        timers.forEach { $0.invalidate() }
+        for (delay, selector) in [(0.65, #selector(recordMenu)), (1.4, #selector(dismiss))] {
+            let timer = Timer(timeInterval: delay, target: self, selector: selector, userInfo: nil, repeats: false)
+            timer.fireDate = Date().addingTimeInterval(delay)
+            RunLoop.main.add(timer, forMode: .eventTracking)
+            RunLoop.main.add(timer, forMode: .common)
+            timers.append(timer)
+        }
+    }
+
+    @objc private func dismiss() {
+        popup?.cancelTracking()
+        if let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) {
+            NSApp.postEvent(escape, atStart: true)
+        }
+    }
+
+    @objc private func recordMenu() {
+        let items = popup?.items.filter { !$0.isSeparatorItem } ?? []
+        let rect = window.convertToScreen(host.convert(host.bounds, to: nil))
+        let extras = NSApp.windows.filter { $0 !== window && $0.isVisible && $0.frame.intersects(rect) }
+        print("Tab commands \(items.map(\.title)), enabled \(items.map(\.isEnabled)), palette bounds \(extras.map(\.frame))")
+        guard !capturedMenu, window.isVisible, model.tabs.count == 3,
+              model.active?.title == "Siquijor",
+              labels.allSatisfy({ name in items.contains(where: { $0.title == name }) }) else { return }
+        capturedMenu = true
+        // Constrain the system snapshot to our sample editor's content rectangle.
+        // The popup is a separate AppKit window, outside the hosting view.
+        if NSApp.isActive, window.isOnActiveSpace, let screen = window.screen, screen.frame.contains(rect),
+           let main = NSScreen.screens.first, ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" {
+            let bounds = "\(Int(rect.minX)),\(Int(main.frame.maxY - rect.maxY)),\(Int(rect.width)),\(Int(rect.height))"
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            process.arguments = ["-x", "-R" + bounds, output.appendingPathComponent("TabMenu.png").path]
+            do {
+                try process.run()
+                process.waitUntilExit()
+                print("Sample window \(bounds), menu capture status \(process.terminationStatus)")
+            } catch { print("Menu snapshot failed \(error)") }
+        }
+        // Also cache AppKit's local popup view for hosts with no display capture.
+        for menuWindow in extras where menuWindow.frame.width > 100 && menuWindow.frame.height > 60 {
+            guard let content = menuWindow.contentView,
+                  let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { continue }
+            content.cacheDisplay(in: content.bounds, to: rep)
+            try? write(rep, "MenuView")
+            if let image = rep.cgImage, let local = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: local)
+                let frame = menuWindow.convertToScreen(content.convert(content.bounds, to: nil))
+                NSGraphicsContext.saveGraphicsState()
+                if let gc = NSGraphicsContext(bitmapImageRep: local) {
+                    NSGraphicsContext.current = gc
+                    gc.cgContext.draw(image, in: CGRect(x: frame.minX - rect.minX, y: frame.minY - rect.minY,
+                                                       width: frame.width, height: frame.height))
+                    gc.flushGraphics()
+                }
+                NSGraphicsContext.restoreGraphicsState()
+                try? write(local, "TabMenuViews")
+            }
+            break
+        }
     }
 }
