@@ -4,6 +4,128 @@ import SwiftUI
 @testable import SnipSnapSend
 
 final class WorkspaceTests: XCTestCase {
+    func testCloseScopesUseClickedTabAndKeepSurvivingSelection() async throws {
+        try await MainActor.run {
+            let workspace = Workspace()
+            let image = try Self.image()
+            let tabs = ["A", "B", "C", "D", "E"].map { CaptureTab(image, title: $0, fromFile: true) }
+            for tab in tabs { workspace.add(tab) }
+            workspace.change { $0.zoom = 2 }
+            workspace.close(tabs[0].id, scope: .left)
+            workspace.close(tabs[4].id, scope: .right)
+            workspace.close(UUID(), scope: .others)
+            workspace.combine()
+            workspace.close(tabs[2].id, scope: .others)
+            workspace.request = nil
+            XCTAssertEqual(workspace.tabs.map(\.id), tabs.map(\.id))
+
+            workspace.close(tabs[2].id, scope: .left)
+            XCTAssertEqual(workspace.tabs.map(\.title), ["C", "D", "E"])
+            XCTAssertEqual(workspace.activeID, tabs[4].id)
+            XCTAssertEqual(workspace.active?.zoom, 2)
+            workspace.close(tabs[3].id, scope: .right)
+            XCTAssertEqual(workspace.tabs.map(\.title), ["C", "D"])
+            XCTAssertEqual(workspace.activeID, tabs[3].id)
+            workspace.close(tabs[2].id, scope: .others)
+            workspace.close(tabs[2].id, scope: .others)
+            XCTAssertEqual(workspace.tabs.map(\.title), ["C"])
+            XCTAssertEqual(workspace.activeID, tabs[2].id)
+            workspace.add(tabs[0])
+            workspace.close(tabs[2].id)
+            XCTAssertEqual(workspace.tabs.map(\.title), ["A"])
+            XCTAssertEqual(workspace.activeID, tabs[0].id)
+        }
+    }
+
+    func testCloseBatchConfirmsOnlyUnsavedTargetsAndCancellationKeepsAllTabs() async throws {
+        try await MainActor.run {
+            let workspace = Workspace()
+            let image = try Self.image()
+            let tabs = [CaptureTab(image, title: "First"), CaptureTab(image, title: "Clean", fromFile: true),
+                        CaptureTab(image, title: "Keep"), CaptureTab(image, title: "Last")]
+            for tab in tabs { workspace.add(tab) }
+            var prompts = [[String]]()
+            workspace.close(tabs[2].id, scope: .others) { unsaved in
+                prompts.append(unsaved.map { workspace.tabs[$0].title })
+                return false
+            }
+            XCTAssertEqual(prompts, [["First", "Last"]])
+            XCTAssertEqual(workspace.tabs.map(\.id), tabs.map(\.id))
+            XCTAssertEqual(workspace.activeID, tabs.last?.id)
+            workspace.close(tabs[2].id, scope: .left) { unsaved in
+                prompts.append(unsaved.map { workspace.tabs[$0].title })
+                return true
+            }
+            XCTAssertEqual(prompts.last, ["First"])
+            XCTAssertEqual(workspace.tabs.map(\.title), ["Keep", "Last"])
+            XCTAssertTrue(workspace.tabs.allSatisfy(\.dirty))
+            XCTAssertEqual(workspace.activeID, tabs.last?.id)
+        }
+    }
+
+    func testZoomStartsAtDisplayedFitAndDistinguishesWheelFromPan() throws {
+        let zoom = EditorZoom(image: CGSize(width: 2000, height: 1000),
+                              viewport: CGSize(width: 856, height: 456), displayScale: 2)
+        XCTAssertEqual(zoom.fit, 0.8, accuracy: 0.0001)
+        let wheel = try XCTUnwrap(EditorZoom.wheelFactor(delta: 1, precise: false, phase: [],
+                                                         momentum: [], inverted: false))
+        let reverse = try XCTUnwrap(EditorZoom.wheelFactor(delta: 12, precise: true, phase: [],
+                                                           momentum: [], inverted: true))
+        let larger = zoom.adjusted(zoom.fit, by: wheel)
+        XCTAssertGreaterThan(larger, zoom.fit)
+        XCTAssertEqual(zoom.adjusted(larger, by: reverse), zoom.fit, accuracy: 0.0001)
+        XCTAssertEqual(zoom.adjusted(3.9, by: wheel), 4)
+        XCTAssertEqual(zoom.adjusted(0.1, by: reverse), 0.1)
+        XCTAssertEqual(zoom.adjusted(1, by: .nan), 1)
+        let tall = EditorZoom(image: CGSize(width: 400, height: 20_000),
+                              viewport: CGSize(width: 856, height: 456), displayScale: 1)
+        XCTAssertLessThan(tall.adjusted(tall.fit, by: reverse), tall.fit)
+        XCTAssertNil(EditorZoom.wheelFactor(delta: 12, precise: true, phase: .changed,
+                                            momentum: [], inverted: false))
+        XCTAssertNil(EditorZoom.wheelFactor(delta: 12, precise: true, phase: [],
+                                            momentum: .changed, inverted: false))
+    }
+
+    func testZoomAccumulatesEventsAndKeepsPointerOverSamePixel() async throws {
+        try await MainActor.run {
+            _ = NSApplication.shared
+            let workspace = Workspace()
+            let tab = CaptureTab(try Self.image(), title: "Zoom", fromFile: true)
+            workspace.add(tab)
+            workspace.change { $0.zoom = 1 }
+            let viewport = CGSize(width: 144, height: 116)
+            @MainActor func editor() throws -> EditorScrollView {
+                let canvas = CanvasView(tab: try XCTUnwrap(workspace.active), onSelect: { _ in },
+                                        onCommit: { _ in }, onDelete: {}, onEditText: { _, _ in })
+                return EditorScrollView(canvas: canvas, viewport: viewport, displayScale: 1) { zoom in
+                    workspace.change(tab.id) { $0.zoom = zoom }
+                }
+            }
+            let view = EditorScrollView.Scroller(try editor())
+            let window = NSWindow(contentRect: CGRect(origin: .zero, size: viewport),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = view
+            defer { window.close() }
+            view.update(try editor())
+            view.layoutSubtreeIfNeeded()
+            let document = try XCTUnwrap(view.documentView)
+            let location = document.convert(CGPoint(x: 82, y: 60), to: nil)
+            view.zoom(by: 1.25, at: location)
+            view.zoom(by: 1.6, at: location)
+            view.update(try editor())
+            view.layoutSubtreeIfNeeded()
+            let after = document.convert(location, from: nil)
+            XCTAssertEqual(after.x, 26 + 2 * (82 - 26), accuracy: 1)
+            XCTAssertEqual(after.y, 26 + 2 * (60 - 26), accuracy: 1)
+            let active = try XCTUnwrap(workspace.active)
+            XCTAssertEqual(active.zoom, 2)
+            XCTAssertFalse(active.canUndo)
+            XCTAssertFalse(active.dirty)
+            XCTAssertTrue(active.rendered === tab.rendered)
+        }
+    }
+
     func testCanvasClickDragAndDoubleClickUseImageCoordinatesForText() async throws {
         try await MainActor.run {
             _ = NSApplication.shared

@@ -65,6 +65,10 @@ The app registers just the assigned shortcuts globally. Its shortcut recorder li
 3. Choose **Combine**. All tabs start selected. Click a thumbnail to leave it out or click it again to include it. Drag any thumbnail left or right to reorder it. The numbers show the order of the selected images.
 4. Choose **Vertical** or **Horizontal**, then set the spacing, alignment and fill. Check the output dimensions and click **Combine**. The result opens in a new tab with the edits flattened. The original tabs keep their order and edits.
 
+**Zoom and pan.** Point at a detail and pinch on the trackpad or turn the mouse wheel to zoom in or out. Scroll with two fingers to pan. Choose **Fit to Window** from the zoom menu to see the whole image again. Zoom leaves the exported image and undo history unchanged.
+
+**Close tabs.** Right-click any image tab and choose **Close Tab**, **Close Tabs to the Left**, **Close Tabs to the Right** or **Close Other Tabs**. The last three keep the tab you clicked. If the tabs being closed contain unsaved changes, you can save or discard them together. **Cancel** keeps all tabs open.
+
 **Text labels.** Type a single line, choose a color and size, then press Return or click **Add Label**. The label moves inward if it would cross the edge of the image. Drag it with **Select** to position it. Double-click the label or select it and press Return to edit the wording. Change its size or color in the toolbar. Press Delete to remove it. Labels stay editable in their original tabs. Combined images, clipboard copies and exported PNGs include the visible labels as pixels.
 
 Snip Snap Send processes images locally. To copy every new screenshot to the clipboard, open **Settings → Copy after capture**. This is off by default. **Save All** names PNGs from the local capture time in `yyyyMMdd-HHmmss` format and adds a number if a name is taken. **Delete All** offers to save tabs before closing them and leaves existing files alone. Editable annotations live in memory. Open, Paste and Combine support up to 64 megapixels and 32,768 pixels per side.

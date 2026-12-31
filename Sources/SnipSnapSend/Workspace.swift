@@ -319,10 +319,9 @@ final class Workspace: ObservableObject {
         }
     }
 
-    func saveAll() { _ = saveGroup(unsavedOnly: false) }
+    func saveAll() { _ = saveGroup(Array(tabs.indices)) }
 
-    private func saveGroup(unsavedOnly: Bool) -> Bool {
-        let indices = tabs.indices.filter { !unsavedOnly || tabs[$0].dirty }
+    private func saveGroup(_ indices: [Int]) -> Bool {
         if indices.isEmpty { return true }
         let folder = NSOpenPanel()
         folder.canChooseFiles = false
@@ -350,26 +349,53 @@ final class Workspace: ObservableObject {
         if let activeID { close(activeID) }
     }
 
-    func close(_ id: UUID) {
+    enum CloseScope { case tab, left, right, others }
+
+    func close(_ id: UUID, scope: CloseScope = .tab) {
+        close(id, scope: scope, confirm: confirmClose)
+    }
+
+    func close(_ id: UUID, scope: CloseScope, confirm: ([Int]) -> Bool) {
         guard !busy, let index = tabs.firstIndex(where: { $0.id == id }) else { return }
-        if tabs[index].dirty {
-            let dialog = NSAlert()
-            dialog.messageText = "Save “\(tabs[index].title)” before closing?"
-            dialog.informativeText = "Closing discards any unsaved changes in this tab."
-            dialog.addButton(withTitle: "Save…")
-            dialog.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-            dialog.addButton(withTitle: "Discard").hasDestructiveAction = true
-            switch dialog.runModal() {
-            case .alertFirstButtonReturn: guard save(id) else { return }
-            case .alertThirdButtonReturn: break
-            default: return
+        let targets = tabs.indices.filter { position in
+            switch scope {
+            case .tab: return position == index
+            case .left: return position < index
+            case .right: return position > index
+            case .others: return position != index
             }
         }
-        tabs.remove(at: index)
-        if activeID == id {
-            activeID = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)].id
+        guard !targets.isEmpty else { return }
+        let closing = Set(targets.map { tabs[$0].id })
+        let unsaved = targets.filter { tabs[$0].dirty }
+        // Resolve the whole batch before removing even a clean tab.
+        guard unsaved.isEmpty || confirm(unsaved) else { return }
+        tabs.removeAll { closing.contains($0.id) }
+        if let activeID, closing.contains(activeID) {
+            if scope == .tab {
+                self.activeID = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)].id
+            } else {
+                self.activeID = id
+            }
         }
         notice = nil
+    }
+
+    private func confirmClose(_ unsaved: [Int]) -> Bool {
+        let dialog = NSAlert()
+        let first = tabs[unsaved[0]]
+        let single = unsaved.count == 1
+        dialog.messageText = single ? "Save “\(first.title)” before closing?"
+            : "Save changes to \(unsaved.count) tabs before closing?"
+        dialog.informativeText = "Unsaved changes will be lost. Files on disk won’t be deleted."
+        dialog.addButton(withTitle: single ? "Save…" : "Save Changes…")
+        dialog.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        dialog.addButton(withTitle: "Discard").hasDestructiveAction = true
+        switch dialog.runModal() {
+        case .alertFirstButtonReturn: return single ? save(first.id) : saveGroup(unsaved)
+        case .alertThirdButtonReturn: return true
+        default: return false
+        }
     }
 
     func deleteAll() {
@@ -392,7 +418,7 @@ final class Workspace: ObservableObject {
         dialog.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         dialog.addButton(withTitle: quitting ? "Discard Changes" : "Delete All").hasDestructiveAction = true
         switch dialog.runModal() {
-        case .alertFirstButtonReturn: return saveGroup(unsavedOnly: quitting)
+        case .alertFirstButtonReturn: return saveGroup(tabs.indices.filter { !quitting || tabs[$0].dirty })
         case .alertThirdButtonReturn: return true
         default: return false
         }

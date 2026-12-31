@@ -168,6 +168,18 @@ struct WorkspaceView: View {
             shape.strokeBorder(current ? selectedEdge : inactiveEdge, lineWidth: current ? 2 : 1)
                 .allowsHitTesting(false)
         }
+        .contentShape(shape)
+        .contextMenu {
+            Button("Close Tab") { workspace.close(item.id) }
+                .disabled(workspace.busy)
+            Divider()
+            Button("Close Tabs to the Left") { workspace.close(item.id, scope: .left) }
+                .disabled(workspace.busy || workspace.tabs.first?.id == item.id)
+            Button("Close Tabs to the Right") { workspace.close(item.id, scope: .right) }
+                .disabled(workspace.busy || workspace.tabs.last?.id == item.id)
+            Button("Close Other Tabs") { workspace.close(item.id, scope: .others) }
+                .disabled(workspace.busy || workspace.tabs.count < 2)
+        }
         .frame(height: 48)
     }
 
@@ -244,33 +256,17 @@ struct WorkspaceView: View {
 
     private func editor(_ tab: CaptureTab) -> some View {
         GeometryReader { geometry in
-            let size = tab.viewport.size
-            let ratio = min(max(1, geometry.size.width - 56) / size.width,
-                            max(1, geometry.size.height - 56) / size.height)
-            let scale = tab.zoom.map { $0 / displayScale } ?? min(1, ratio)
-            ScrollView([.vertical, .horizontal]) {
-                CanvasView(
-                    tab: tab,
-                    onSelect: { selection in workspace.change(tab.id) { $0.selected = selection } },
-                    onCommit: { mark in workspace.change(tab.id) { try $0.apply(mark) } },
-                    onDelete: { workspace.change(tab.id) { try $0.removeSelection() } },
-                    onEditText: { point, mark in workspace.editLabel(in: tab.id, at: point, existing: mark) }
-                )
-                .frame(width: size.width * scale, height: size.height * scale)
-                // Keep the bitmap in SwiftUI's render tree. AppKit draws only
-                // the live handles and drag preview above the committed pixels.
-                .background {
-                    Image(decorative: tab.rendered, scale: 1)
-                        .resizable()
-                        .interpolation(scale * displayScale > 1 ? .none : .high)
-                }
-                .background(Color(nsColor: .textBackgroundColor))
-                .shadow(color: .black.opacity(0.16), radius: 9, y: 3)
-                .padding(26)
-                .frame(minWidth: geometry.size.width, minHeight: geometry.size.height)
+            let canvas = CanvasView(
+                tab: tab,
+                onSelect: { selection in workspace.change(tab.id) { $0.selected = selection } },
+                onCommit: { mark in workspace.change(tab.id) { try $0.apply(mark) } },
+                onDelete: { workspace.change(tab.id) { try $0.removeSelection() } },
+                onEditText: { point, mark in workspace.editLabel(in: tab.id, at: point, existing: mark) }
+            )
+            EditorScrollView(canvas: canvas, viewport: geometry.size, displayScale: displayScale) { zoom in
+                workspace.change(tab.id) { $0.zoom = zoom }
             }
             .id(tab.id)
-            .background(Color(nsColor: .underPageBackgroundColor))
         }
     }
 
@@ -323,8 +319,8 @@ struct WorkspaceView: View {
                         Button("\(level)%") { workspace.change { $0.zoom = CGFloat(level) / 100 } }
                     }
                 } label: {
-                    Text(tab.zoom.map { "\(Int($0 * 100))%" } ?? "Fit")
-                }.frame(width: 82).help("Zoom")
+                    Text(tab.zoom.map { "\(Int(($0 * 100).rounded()))%" } ?? "Fit")
+                }.frame(width: 82).help("Pinch or use the scroll wheel to zoom. Scroll with two fingers to pan.")
             }
         }
         .controlSize(.small).font(.system(size: 12))
