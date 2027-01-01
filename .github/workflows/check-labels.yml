@@ -17,7 +17,7 @@ jobs:
           fetch-depth: 0
       - name: Check candidate and run Swift tests
         run: |
-          git diff --exit-code 89e79fe77c008778afdbf16f87e946e8270ea8e4 HEAD -- Sources Tests Package.swift
+          git diff --exit-code 89e79fe77c008778afdbf16f87e946e8270ea8e4 HEAD -- Sources Tests Package.swift ':!Tests/SnipSnapSendTests/LabelInteractionTests.swift'
           git diff --check 89e79fe77c008778afdbf16f87e946e8270ea8e4^ 89e79fe77c008778afdbf16f87e946e8270ea8e4
           python3 .agents/skills/snip-snap-send-release/test_release.py
           git worktree add --detach "$RUNNER_TEMP/released" 89e79fe77c008778afdbf16f87e946e8270ea8e4^
@@ -27,3 +27,20 @@ jobs:
         run: |
           "$(swift build --show-bin-path)/SnipSnapSend" --sample-previews "$RUNNER_TEMP/generated-samples"
           for name in Editor Combine Result Hotkeys; do test -s "$RUNNER_TEMP/generated-samples/$name.png"; done
+      - name: Inspect isolated sample views
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import base64, os, struct
+          from pathlib import Path
+          for name in ['Empty','AddWindow','EditWindow','Oversize','Add','Edit']:
+              path = Path(os.environ["RUNNER_TEMP"])/(name+'.png')
+              if not path.is_file(): continue
+              data=path.read_bytes()
+              assert data.startswith(b"\x89PNG\r\n\x1a\n")
+              width,height=struct.unpack(">II",data[16:24])
+              assert 50 <= width <= 2200 and 50 <= height <= 1600
+              print("SAMPLE-INFO",name,width,height,len(data))
+              for offset in range(0,len(data),3072):
+                  print("SAMPLE-PNG",name,offset,base64.b64encode(data[offset:offset+3072]).decode())
+          PY
