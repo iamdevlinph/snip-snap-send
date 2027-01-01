@@ -1,0 +1,29 @@
+name: Check multiline text labels
+on:
+  push:
+    branches: [test/multiline-text-labels]
+
+permissions:
+  contents: read
+
+jobs:
+  labels:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check candidate and run Swift tests
+        run: |
+          git diff --exit-code 89e79fe77c008778afdbf16f87e946e8270ea8e4 HEAD -- Sources Tests Package.swift
+          git diff --check 89e79fe77c008778afdbf16f87e946e8270ea8e4^ 89e79fe77c008778afdbf16f87e946e8270ea8e4
+          python3 .agents/skills/snip-snap-send-release/test_release.py
+          git worktree add --detach "$RUNNER_TEMP/released" 89e79fe77c008778afdbf16f87e946e8270ea8e4^
+          (cd "$RUNNER_TEMP/released" && python3 .agents/skills/snip-snap-send-release/bump.py --check)
+          swift test
+      - name: Check sample editor and combined output
+        run: |
+          "$(swift build --show-bin-path)/SnipSnapSend" --sample-previews "$RUNNER_TEMP/generated-samples"
+          for name in Editor Combine Result Hotkeys; do test -s "$RUNNER_TEMP/generated-samples/$name.png"; done
