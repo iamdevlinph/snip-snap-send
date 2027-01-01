@@ -64,7 +64,7 @@ struct EditorScrollView: NSViewRepresentable {
             canvas
                 .frame(width: size.width, height: size.height)
                 .background {
-                    Image(decorative: canvas.tab.rendered, scale: 1)
+                    Image(decorative: canvas.labelRequest?.background ?? canvas.tab.rendered, scale: 1)
                         .resizable()
                         .interpolation(zoom > 1 ? .none : .high)
                 }

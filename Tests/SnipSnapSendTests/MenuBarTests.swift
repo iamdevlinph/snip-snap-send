@@ -90,6 +90,67 @@ final class MenuBarTests: XCTestCase {
         }
     }
 
+    func testAddAndEditUseMovableChildPanelsWithSaveAndCancelShortcuts() async throws {
+        try await withApp(atLogin: false) { delegate, _ in
+            let workspace = delegate.workspace
+            let window = try XCTUnwrap(workspace.editor?.existingWindow)
+            let tab = try XCTUnwrap(Samples.make().last)
+            workspace.add(tab)
+            let start = CGPoint(x: 80, y: 430)
+            @MainActor func key(_ code: UInt16, in panel: NSPanel, command: Bool = false) throws {
+                let char = code == 53 ? "\u{1b}" : "\r"
+                panel.sendEvent(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
+                    modifierFlags: command ? .command : [], timestamp: 0, windowNumber: panel.windowNumber,
+                    context: nil, characters: char, charactersIgnoringModifiers: char, isARepeat: false, keyCode: code)))
+            }
+            workspace.editLabel(in: tab.id, at: start, existing: nil)
+            defer { workspace.cancelLabel() }
+            let add = try XCTUnwrap(workspace.labelRequest)
+            let first = try XCTUnwrap(add.panel)
+            XCTAssertEqual(first.title, "Add Text Label")
+            XCTAssertTrue(first.parent === window)
+            XCTAssertTrue(first.isMovable)
+            XCTAssertNil(window.attachedSheet)
+            add.draft.text = "Meet at Tubod Beach\nFriday at 7 PM"
+            first.setFrameOrigin(CGPoint(x: window.frame.midX, y: window.frame.midY))
+            XCTAssertEqual(add.preview?.start, start)
+            try key(36, in: first, command: true)
+            XCTAssertFalse(workspace.busy)
+            XCTAssertFalse(first.isVisible)
+            let saved = try XCTUnwrap(workspace.active?.selection)
+            XCTAssertEqual(saved.text, add.draft.text)
+            workspace.editLabel(in: tab.id, at: start, existing: saved)
+            let edit = try XCTUnwrap(workspace.labelRequest)
+            let second = try XCTUnwrap(edit.panel)
+            XCTAssertEqual(second.title, "Edit Text Label")
+            XCTAssertEqual(edit.draft, saved)
+            edit.draft.text = "Different\ntext"
+            edit.draft.ink = .green
+            try key(53, in: second)
+            XCTAssertFalse(workspace.busy)
+            XCTAssertEqual(workspace.active?.edits.marks, [saved])
+            workspace.editLabel(in: tab.id, at: start, existing: saved)
+            try XCTUnwrap(workspace.labelRequest?.panel).performClose(nil)
+            XCTAssertFalse(workspace.busy)
+            XCTAssertEqual(workspace.active?.edits.marks, [saved])
+        }
+    }
+
+    func testLabelWindowOpensAcrossFromItsAnchorAndStaysOnScreen() async {
+        await MainActor.run {
+            let visible = CGRect(x: -1100, y: 0, width: 1100, height: 760)
+            let editor = CGRect(x: -1150, y: -100, width: 1050, height: 720)
+            let size = CGSize(width: 392, height: 254)
+            for x in [editor.minX + 180, editor.maxX - 180] {
+                let origin = LabelPanel.origin(size: size, editor: editor, anchor: CGPoint(x: x, y: 350),
+                                               visible: visible)
+                let frame = CGRect(origin: origin, size: size)
+                XCTAssertTrue(visible.contains(frame))
+                XCTAssertEqual(x < editor.midX, frame.midX > editor.midX)
+            }
+        }
+    }
+
     func testClosingOneWindowRetainsRegularModeUntilTheLastWindowCloses() async throws {
         try await withApp(atLogin: false) { delegate, _ in
             delegate.workspace.showSettings?()

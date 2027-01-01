@@ -33,7 +33,8 @@ final class Workspace: ObservableObject {
     @Published private(set) var activeID: UUID?
     @Published private(set) var capturing = false
     @Published var request: CombineRequest?
-    @Published var labelRequest: LabelRequest?
+    @Published private(set) var labelRequest: LabelRequest?
+    private var labelPanel: LabelPanel?
     @Published var notice: String?
     private let defaults: UserDefaults
     @Published var autoCopy: Bool {
@@ -95,7 +96,7 @@ final class Workspace: ObservableObject {
     }
 
     func activate(_ id: UUID) {
-        guard tabs.contains(where: { $0.id == id }) else { return }
+        guard labelRequest == nil, tabs.contains(where: { $0.id == id }) else { return }
         activeID = id
         notice = nil
     }
@@ -118,22 +119,52 @@ final class Workspace: ObservableObject {
         }
     }
 
-    func undo() { change { try $0.undo() } }
-    func redo() { change { try $0.redo() } }
+    func undo() { if labelRequest == nil { change { try $0.undo() } } }
+    func redo() { if labelRequest == nil { change { try $0.redo() } } }
 
-    func editLabel(in id: UUID, at point: CGPoint, existing: Mark?) {
+    func editLabel(in id: UUID, at point: CGPoint, existing: Mark?, screenAnchor: CGPoint? = nil) {
         guard !busy, let tab = active, tab.id == id else { return }
-        let mark = existing ?? Mark(tool: .text, start: point, end: point, ink: tab.ink,
-                                    width: 0, fontSize: tab.fontSize)
-        labelRequest = LabelRequest(tabID: id, mark: mark, viewport: tab.viewport)
+        if let existing {
+            guard existing.tool == .text, tab.edits.marks.contains(existing) else { return }
+        }
+        do {
+            let request = try LabelRequest(tab: tab, at: point, existing: existing)
+            notice = nil
+            labelRequest = request
+            if let window {
+                let panel = LabelPanel(request: request, workspace: self)
+                labelPanel = panel
+                let fraction = (point.x - tab.viewport.minX) / tab.viewport.width
+                let fallback = CGPoint(x: window.frame.minX + window.frame.width * fraction, y: window.frame.midY)
+                panel.present(in: window, anchor: screenAnchor ?? fallback)
+            }
+        } catch {
+            alert("Couldn’t edit this label", error.localizedDescription)
+        }
     }
 
-    func saveLabel(_ mark: Mark) {
-        guard let request = labelRequest, request.mark.id == mark.id else { return }
+    func labelPanelClosed(_ panel: LabelPanel) {
+        guard labelPanel === panel else { return }
+        labelPanel = nil
         labelRequest = nil
-        change(request.tabID) { tab in
+    }
+
+    func cancelLabel() {
+        if let labelPanel { labelPanel.close() }
+        else { labelRequest = nil }
+    }
+
+    func saveLabel() {
+        guard let request = labelRequest, request.tabID == activeID, let mark = request.preview,
+              let index = tabs.firstIndex(where: { $0.id == request.tabID }) else { return }
+        do {
+            var tab = tabs[index]
             try tab.apply(mark)
             tab.ink = mark.ink
+            tabs[index] = tab
+            cancelLabel()
+        } catch {
+            alert("Couldn’t save this label", error.localizedDescription)
         }
     }
 

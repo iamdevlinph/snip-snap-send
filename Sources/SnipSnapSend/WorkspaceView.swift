@@ -8,27 +8,24 @@ struct WorkspaceView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            header.disabled(workspace.labelRequest != nil)
             Divider()
             if let tab = workspace.active {
-                tools(tab)
+                tools(tab).disabled(workspace.labelRequest != nil)
                 Divider()
-                tabs
+                tabs.disabled(workspace.labelRequest != nil)
                 Divider()
                 editor(tab)
             } else {
                 welcome
             }
             Divider()
-            footer
+            footer.disabled(workspace.labelRequest != nil)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
         .sheet(item: $workspace.request) { request in
             CombineSheet(sources: request.sources, onCreate: workspace.addCombined)
-        }
-        .sheet(item: $workspace.labelRequest) { request in
-            LabelSheet(request: request, onSave: workspace.saveLabel)
         }
     }
 
@@ -261,7 +258,10 @@ struct WorkspaceView: View {
                 onSelect: { selection in workspace.change(tab.id) { $0.selected = selection } },
                 onCommit: { mark in workspace.change(tab.id) { try $0.apply(mark) } },
                 onDelete: { workspace.change(tab.id) { try $0.removeSelection() } },
-                onEditText: { point, mark in workspace.editLabel(in: tab.id, at: point, existing: mark) }
+                onEditText: { point, mark, anchor in
+                    workspace.editLabel(in: tab.id, at: point, existing: mark, screenAnchor: anchor)
+                },
+                labelRequest: workspace.labelRequest
             )
             EditorScrollView(canvas: canvas, viewport: geometry.size, displayScale: displayScale) { zoom in
                 workspace.change(tab.id) { $0.zoom = zoom }
@@ -294,7 +294,9 @@ struct WorkspaceView: View {
                 Divider().frame(height: 14)
             }
             let editingLabel = workspace.active?.selection?.tool == .text
-            let message = workspace.notice ?? (editingLabel
+            let message = workspace.labelRequest != nil
+                ? "Drag the window by its title bar or move the label directly."
+                : workspace.notice ?? (editingLabel
                 ? "Drag to move. Double-click or press Return to edit. Delete removes the label."
                 : workspace.active?.tool.hint ?? "Ready")
             Text(message)

@@ -96,7 +96,7 @@ final class WorkspaceTests: XCTestCase {
             let viewport = CGSize(width: 144, height: 116)
             @MainActor func editor() throws -> EditorScrollView {
                 let canvas = CanvasView(tab: try XCTUnwrap(workspace.active), onSelect: { _ in },
-                                        onCommit: { _ in }, onDelete: {}, onEditText: { _, _ in })
+                                        onCommit: { _ in }, onDelete: {}, onEditText: { _, _, _ in })
                 return EditorScrollView(canvas: canvas, viewport: viewport, displayScale: 1) { zoom in
                     workspace.change(tab.id) { $0.zoom = zoom }
                 }
@@ -135,7 +135,7 @@ final class WorkspaceTests: XCTestCase {
             var clicked: CGPoint?
             var moved: Mark?
             let view = CanvasView(tab: tab, onSelect: { _ in }, onCommit: { moved = $0 },
-                                  onDelete: {}, onEditText: { clicked = $0; edited = $1 })
+                                  onDelete: {}, onEditText: { point, mark, _ in clicked = point; edited = mark })
             let surface = CanvasView.Surface(view)
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 200),
                                   styleMask: .borderless, backing: .buffered, defer: false)
@@ -173,23 +173,31 @@ final class WorkspaceTests: XCTestCase {
             let point = CGPoint(x: 8, y: 12)
             workspace.editLabel(in: tab.id, at: point, existing: nil)
             XCTAssertTrue(workspace.busy)
-            workspace.labelRequest = nil
+            workspace.cancelLabel()
             XCTAssertFalse(try XCTUnwrap(workspace.active).dirty)
             workspace.editLabel(in: tab.id, at: point, existing: nil)
-            var label = try XCTUnwrap(workspace.labelRequest?.mark)
-            label.text = "Here"
-            label.fontSize = 16
-            label.ink = .blue
-            workspace.saveLabel(label)
+            let adding = try XCTUnwrap(workspace.labelRequest)
+            XCTAssertNil(adding.preview)
+            adding.draft.text = "Here\nNow"
+            adding.draft.fontSize = 16
+            adding.draft.ink = .blue
+            XCTAssertTrue(adding.background === tab.rendered)
+            XCTAssertFalse(try XCTUnwrap(workspace.active).canUndo)
+            workspace.saveLabel()
             XCTAssertFalse(workspace.busy)
             XCTAssertEqual(workspace.active?.tool, .select)
             let first = try XCTUnwrap(workspace.active?.selection)
             workspace.editLabel(in: tab.id, at: point, existing: first)
-            label = try XCTUnwrap(workspace.labelRequest?.mark)
-            label.text = "Start"
-            workspace.saveLabel(label)
+            let editing = try XCTUnwrap(workspace.labelRequest)
+            XCTAssertEqual(editing.draft, first)
+            XCTAssertTrue(editing.background === tab.original)
+            editing.draft.text = "Start\nhere"
+            XCTAssertEqual(workspace.active?.edits.marks, [first])
+            workspace.saveLabel()
             XCTAssertEqual(workspace.active?.edits.marks.count, 1)
-            XCTAssertEqual(workspace.active?.selection?.text, "Start")
+            XCTAssertEqual(workspace.active?.selection?.text, "Start\nhere")
+            XCTAssertEqual(workspace.active?.selection, editing.preview)
+            XCTAssertEqual(workspace.active?.selection?.id, first.id)
             workspace.add(CaptureTab(tab.original, title: "Second"))
             workspace.combine()
             let sources = try XCTUnwrap(workspace.request?.sources)
@@ -203,6 +211,91 @@ final class WorkspaceTests: XCTestCase {
             workspace.activate(tab.id)
             workspace.undo()
             XCTAssertEqual(workspace.active?.edits.marks, [first])
+            workspace.undo()
+            XCTAssertFalse(try XCTUnwrap(workspace.active).dirty)
+            workspace.redo()
+            workspace.redo()
+            XCTAssertEqual(workspace.active?.edits.marks, [try XCTUnwrap(editing.preview)])
+        }
+    }
+
+    func testLiveLabelDragOnACroppedZoomedImageDoesNotCommitOrSwitchTabs() async throws {
+        try await MainActor.run {
+            _ = NSApplication.shared
+            let workspace = Workspace()
+            var tab = CaptureTab(try Self.image(), title: "Crop")
+            try tab.apply(Mark(tool: .crop, start: CGPoint(x: 10, y: 10), end: CGPoint(x: 150, y: 90),
+                               ink: .gold, width: 0))
+            tab.tool = .text
+            tab.zoom = 2
+            let other = CaptureTab(tab.original, title: "Other")
+            workspace.add(other)
+            workspace.add(tab)
+            let rect = CGRect(x: 0, y: 0, width: 280, height: 160)
+            let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            @MainActor func event(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: y), modifierFlags: [],
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                    clickCount: 1, pressure: 0))
+            }
+            for adding in [true, false] {
+                let current = try XCTUnwrap(workspace.active)
+                workspace.editLabel(in: tab.id, at: CGPoint(x: 22, y: 20), existing: current.selection)
+                let request = try XCTUnwrap(workspace.labelRequest)
+                request.draft.fontSize = 16
+                request.draft.text = adding ? "Line\nTwo" : "Edit\nTest"
+                let base = try XCTUnwrap(request.preview)
+                let view = CanvasView(tab: current, onSelect: { _ in XCTFail() }, onCommit: { _ in XCTFail() },
+                                      onDelete: { XCTFail() }, onEditText: { _, _, _ in XCTFail() }, labelRequest: request)
+                let surface = CanvasView.Surface(view)
+                window.contentView = surface
+                surface.mouseDown(with: try event(.leftMouseDown, 36, 128))
+                surface.mouseDragged(with: try event(.leftMouseDragged, 56, 118))
+                surface.mouseUp(with: try event(.leftMouseUp, 56, 118))
+                XCTAssertEqual(request.preview?.start, CGPoint(x: base.start.x + 10, y: base.start.y + 5))
+                XCTAssertEqual(request.preview?.bounds.size, base.bounds.size)
+                workspace.activate(other.id)
+                workspace.undo()
+                XCTAssertEqual(workspace.activeID, current.id)
+                XCTAssertEqual(workspace.active?.edits, current.edits)
+                XCTAssertTrue(workspace.active?.rendered === current.rendered)
+                workspace.cancelLabel()
+                XCTAssertEqual(workspace.active?.edits, current.edits)
+                XCTAssertTrue(workspace.active?.rendered === current.rendered)
+                if adding { workspace.change { try $0.apply(base) } }
+            }
+        }
+    }
+
+    func testLabelPreviewKeepsLaterCoverAboveTheDraftAndRejectsInvalidSaves() async throws {
+        try await MainActor.run {
+            var tab = CaptureTab(try Self.image(), title: "Layers")
+            try tab.apply(Mark(tool: .text, start: .zero, end: .zero, ink: .blue, width: 0,
+                               text: "Old", fontSize: 16))
+            let original = try XCTUnwrap(tab.selection)
+            let cover = Mark(tool: .cover, start: .zero, end: CGPoint(x: 24, y: 18), ink: .white, width: 0)
+            try tab.apply(cover)
+            tab.markSaved()
+            let workspace = Workspace()
+            workspace.add(tab)
+            workspace.editLabel(in: tab.id, at: .zero, existing: original)
+            let request = try XCTUnwrap(workspace.labelRequest)
+            XCTAssertEqual(request.foreground, [cover])
+            XCTAssertTrue(request.background === tab.original)
+            for invalid in ["\n  ", String(repeating: "too tall\n", count: 20)] {
+                request.draft.text = invalid
+                XCTAssertNil(request.preview)
+                workspace.saveLabel()
+                XCTAssertTrue(workspace.busy)
+                XCTAssertFalse(try XCTUnwrap(workspace.active).dirty)
+            }
+            request.draft.text = "New\nlabel"
+            workspace.saveLabel()
+            XCTAssertEqual(workspace.active?.edits.marks, [try XCTUnwrap(request.preview), cover])
+            workspace.undo()
+            XCTAssertFalse(try XCTUnwrap(workspace.active).dirty)
         }
     }
 

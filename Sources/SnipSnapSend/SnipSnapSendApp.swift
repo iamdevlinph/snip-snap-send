@@ -184,6 +184,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard let command = Command(rawValue: menuItem.tag) else { return false }
         if command == .cancelCountdown { return workspace.countdown != nil }
+        if command == .close, workspace.labelRequest?.panel?.isKeyWindow == true {
+            menuItem.title = "Close Window"
+            return true
+        }
         guard available else { return false }
         switch command {
         case .capture:
@@ -225,7 +229,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .save: workspace.saveActive()
         case .saveAll: workspace.saveAll()
         case .close:
-            if aboutWindow?.isKeyWindow == true { aboutWindow?.performClose(item) }
+            if workspace.labelRequest != nil { workspace.cancelLabel() }
+            else if aboutWindow?.isKeyWindow == true { aboutWindow?.performClose(item) }
             else if settings?.isKeyWindow == true { settings?.performClose(item) }
             else if workspace.active == nil { window?.performClose(item) }
             else { workspace.closeActive() }

@@ -143,11 +143,45 @@ final class MarkupTests: XCTestCase {
         XCTAssertEqual(tab.edits.marks.first?.fontSize, 24)
     }
 
+    func testMultilineLabelMeasuresWidestRowAndDrawsInReadingOrder() throws {
+        var tab = CaptureTab(try sample(), title: "Text")
+        try tab.apply(mark(.crop, 10, 8, 106, 92))
+        var label = Mark(tool: .text, start: CGPoint(x: 105, y: 91), end: .zero,
+                         ink: .gold, width: 0, text: "WWW", fontSize: 16)
+        let wide = LabelLayout(label).size
+        label.text = "I\n\nWWW"
+        let block = LabelLayout(label).size
+        XCTAssertEqual(block.width, wide.width)
+        XCTAssertGreaterThan(block.height, 2 * wide.height)
+        label.text = "I\r\n\r\nWWW"
+        XCTAssertEqual(LabelLayout(label).size, block)
+        label.text = "I\nWWW\n"
+        XCTAssertEqual(LabelLayout(label).size, block)
+        label.text = "I\n\nWWW"
+        try tab.apply(label)
+        let fitted = try XCTUnwrap(tab.selection)
+        XCTAssertEqual(fitted.bounds.maxX, tab.viewport.maxX)
+        XCTAssertEqual(fitted.bounds.maxY, tab.viewport.maxY)
+        let x0 = Int(fitted.start.x - tab.viewport.minX)
+        let y0 = Int(fitted.start.y - tab.viewport.minY)
+        var dark = [0, 0, 0]
+        let image = tab.rendered
+        for y in y0..<image.height {
+            for x in x0..<image.width {
+                let p = try pixel(image, x, y)
+                if p[0] < 60 && p[1] < 60 { dark[(y - y0) * 3 / Int(block.height)] += 1 }
+            }
+        }
+        XCTAssertGreaterThan(dark[0], 4)
+        XCTAssertEqual(dark[1], 0)
+        XCTAssertGreaterThan(dark[2], dark[0])
+    }
+
     func testInvalidOrOversizedLabelsLeaveImageAndHistoryIntact() throws {
         var tab = CaptureTab(try sample(), title: "Test", fromFile: true)
         var label = Mark(tool: .text, start: .zero, end: .zero, ink: .white, width: 0, text: "   ")
         try tab.apply(label)
-        label.text = "A\nB"
+        label.text = "A\nB\nC\nD"
         XCTAssertThrowsError(try tab.apply(label))
         label.text = "This is too wide for a small image"
         XCTAssertThrowsError(try tab.apply(label))

@@ -2,33 +2,47 @@ import CoreGraphics
 import CoreText
 import Foundation
 
-/// A single line, measured in image pixels. The editor preview, selection
-/// rectangle and exported bitmap all use the same Core Text metrics.
+/// One left-aligned block in image pixels. The preview, selection and bitmap
+/// use the same baseline spacing, including empty and trailing lines.
 struct LabelLayout {
     static let sizes = [12, 16, 20, 24, 32, 40, 48, 64, 80, 96]
     static let defaultSize: CGFloat = 32
 
-    private let line: CTLine
+    private let lines: [CTLine]
     private let baseline: CGPoint
+    private let strideY: CGFloat
     private let corner: CGFloat
     let size: CGSize
 
     init(_ mark: Mark) {
         let font = CTFontCreateWithName("HelveticaNeue-Bold" as CFString, mark.fontSize, nil)
-        let string = NSAttributedString(string: mark.text, attributes: [
+        let attributes: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String): font,
             NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true
-        ])
-        let line = CTLineCreateWithAttributedString(string as CFAttributedString)
-        var ascent: CGFloat = 0, descent: CGFloat = 0
-        let advance = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
-        let glyphs = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-        let box = CGRect(x: 0, y: -descent, width: advance, height: ascent + descent)
-            .union(glyphs).integral
+        ]
+        var box = CGRect.null
+        var rows: [CTLine] = []
+        // String splits on Characters, so a pasted CRLF is one break.
+        for row in mark.text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            let string = NSAttributedString(string: String(row), attributes: attributes)
+            let line = CTLineCreateWithAttributedString(string as CFAttributedString)
+            rows.append(line)
+            guard !row.isEmpty else { continue }
+            var ascent: CGFloat = 0, descent: CGFloat = 0
+            let advance = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
+            let measured = CGRect(x: 0, y: -descent, width: advance, height: ascent + descent)
+            box = box.union(measured).union(CTLineGetBoundsWithOptions(line, .useGlyphPathBounds))
+        }
+        if box.isNull {
+            box = CGRect(x: 0, y: -CTFontGetDescent(font), width: 0,
+                         height: CTFontGetAscent(font) + CTFontGetDescent(font))
+        }
+        box = box.integral
         let x = ceil(mark.fontSize * 0.38), y = ceil(mark.fontSize * 0.17)
-        self.line = line
+        lines = rows
+        strideY = box.height + ceil(max(0, CTFontGetLeading(font)))
         baseline = CGPoint(x: x - box.minX, y: y - box.minY)
-        size = CGSize(width: box.width + 2 * x, height: box.height + 2 * y)
+        size = CGSize(width: box.width + 2 * x, height: box.height + 2 * y + CGFloat(rows.count - 1) * strideY)
         corner = max(3, mark.fontSize * 0.24)
     }
 
@@ -48,8 +62,11 @@ struct LabelLayout {
         context.strokePath()
         context.setFillColor(CGColor(gray: ink == .violet ? 1 : 0, alpha: 1))
         context.textMatrix = .identity
-        context.textPosition = CGPoint(x: origin.x + baseline.x, y: origin.y + baseline.y)
-        CTLineDraw(line, context)
+        for (index, line) in lines.reversed().enumerated() {
+            context.textPosition = CGPoint(x: origin.x + baseline.x,
+                                           y: origin.y + baseline.y + CGFloat(index) * strideY)
+            CTLineDraw(line, context)
+        }
     }
 }
 
@@ -59,14 +76,14 @@ extension Mark {
 
         var errorDescription: String? {
             switch self {
-            case .invalidText: return "Enter a single line of text."
+            case .invalidText: return "Enter some text."
             case .tooLarge: return "Shorten the label or choose a smaller size to fit the image."
             }
         }
     }
 
     func fittingLabel(in viewport: CGRect) throws -> Mark {
-        guard tool == .text, valid, !text.contains(where: \.isNewline) else { throw LabelError.invalidText }
+        guard tool == .text, valid else { throw LabelError.invalidText }
         let size = LabelLayout(self).size
         guard size.width <= viewport.width, size.height <= viewport.height else { throw LabelError.tooLarge }
         var result = self

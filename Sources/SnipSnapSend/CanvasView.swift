@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 struct CanvasView: NSViewRepresentable {
@@ -6,7 +7,8 @@ struct CanvasView: NSViewRepresentable {
     let onSelect: (UUID?) -> Void
     let onCommit: (Mark) -> Void
     let onDelete: () -> Void
-    let onEditText: (CGPoint, Mark?) -> Void
+    let onEditText: (CGPoint, Mark?, CGPoint?) -> Void
+    var labelRequest: LabelRequest?
 
     func makeNSView(context: Context) -> Surface { Surface(self) }
 
@@ -30,6 +32,7 @@ struct CanvasView: NSViewRepresentable {
         private var canvas: CanvasView
         private var tab: CaptureTab { canvas.tab }
         private var drag: Drag?
+        private var labelUpdates: AnyCancellable?
         private var scaleX: CGFloat { bounds.width / tab.viewport.width }
         private var scaleY: CGFloat { bounds.height / tab.viewport.height }
         private var imageHeight: CGFloat { CGFloat(tab.original.height) }
@@ -37,18 +40,29 @@ struct CanvasView: NSViewRepresentable {
         init(_ canvas: CanvasView) {
             self.canvas = canvas
             super.init(frame: .zero)
+            observeLabel()
         }
 
         required init?(coder: NSCoder) { fatalError("Programmatic view") }
 
         func update(_ next: CanvasView) {
             let changedTool = tab.tool != next.tab.tool
-            if changedTool || tab.id != next.tab.id || tab.edits != next.tab.edits || tab.zoom != next.tab.zoom {
+            let changedLabel = canvas.labelRequest !== next.labelRequest
+            if changedLabel || changedTool || tab.id != next.tab.id || tab.edits != next.tab.edits || tab.zoom != next.tab.zoom {
                 endDrag()
             }
             canvas = next
-            if changedTool { window?.invalidateCursorRects(for: self) }
+            if changedLabel { observeLabel() }
+            if changedLabel || changedTool { window?.invalidateCursorRects(for: self) }
             needsDisplay = true
+        }
+
+        private func observeLabel() {
+            labelUpdates = canvas.labelRequest?.$preview.sink { [weak self] _ in
+                guard let self else { return }
+                needsDisplay = true
+                window?.invalidateCursorRects(for: self)
+            }
         }
 
         func endDrag() {
@@ -57,7 +71,15 @@ struct CanvasView: NSViewRepresentable {
         }
 
         override var acceptsFirstResponder: Bool { true }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { canvas.labelRequest != nil }
+
         override func resetCursorRects() {
+            if let request = canvas.labelRequest {
+                if let mark = request.preview {
+                    addCursorRect(frameForMark(mark).intersection(visibleRect), cursor: .openHand)
+                }
+                return
+            }
             addCursorRect(bounds, cursor: tab.tool == .select ? .arrow : .crosshair)
         }
 
@@ -73,6 +95,21 @@ struct CanvasView: NSViewRepresentable {
         private func local(_ pixel: CGPoint) -> CGPoint {
             CGPoint(x: bounds.minX + (pixel.x - tab.viewport.minX) * scaleX,
                     y: bounds.maxY - (pixel.y - tab.viewport.minY) * scaleY)
+        }
+
+        private func frameForMark(_ mark: Mark) -> CGRect {
+            let box = mark.bounds
+            return CGRect(origin: local(CGPoint(x: box.minX, y: box.maxY)),
+                          size: CGSize(width: box.width * scaleX, height: box.height * scaleY))
+        }
+
+        private func editText(at point: CGPoint, existing: Mark?) {
+            var anchor = local(point)
+            if let existing {
+                let visible = frameForMark(existing).intersection(visibleRect)
+                if !visible.isEmpty { anchor = CGPoint(x: visible.midX, y: visible.midY) }
+            }
+            canvas.onEditText(point, existing, window?.convertPoint(toScreen: convert(anchor, to: nil)))
         }
 
         private func hitMark(at p: CGPoint) -> Mark? {
@@ -92,13 +129,21 @@ struct CanvasView: NSViewRepresentable {
 
         override func mouseDown(with event: NSEvent) {
             guard !bounds.isEmpty else { return }
-            window?.makeFirstResponder(self)
             endDrag()
             let location = convert(event.locationInWindow, from: nil)
             let p = pixel(location)
+            if let request = canvas.labelRequest {
+                if let mark = request.preview, mark.contains(p, tolerance: 0) {
+                    drag = Drag(action: .move, anchor: p, original: mark, preview: mark)
+                } else {
+                    request.panel?.makeKeyAndOrderFront(nil)
+                }
+                return
+            }
+            window?.makeFirstResponder(self)
             if tab.tool == .text {
                 let target = hitMark(at: p)
-                canvas.onEditText(p, target?.tool == .text ? target : nil)
+                editText(at: p, existing: target?.tool == .text ? target : nil)
                 return
             }
             if tab.tool != .select {
@@ -123,7 +168,7 @@ struct CanvasView: NSViewRepresentable {
             let target = hitMark(at: p)
             if let mark = target {
                 if mark.tool == .text, event.clickCount == 2 {
-                    canvas.onEditText(p, mark)
+                    editText(at: p, existing: mark)
                     return
                 }
                 drag = Drag(action: .move, anchor: p, original: mark, preview: mark)
@@ -167,6 +212,9 @@ struct CanvasView: NSViewRepresentable {
             }
             current.preview = mark
             drag = current
+            if let request = canvas.labelRequest, request.draft.id == mark.id {
+                request.draft = mark
+            }
             needsDisplay = true
         }
 
@@ -174,23 +222,36 @@ struct CanvasView: NSViewRepresentable {
             updateDrag(event)
             guard let edit = drag else { return }
             endDrag()
+            if let request = canvas.labelRequest {
+                request.panel?.makeKeyAndOrderFront(nil)
+                return
+            }
             guard edit.preview.valid, edit.action == .insert || edit.preview != edit.original else { return }
             canvas.onCommit(edit.preview)
         }
 
         override func cancelOperation(_ sender: Any?) {
             endDrag()
+            if let request = canvas.labelRequest {
+                request.panel?.close()
+                return
+            }
             if tab.tool == .select { canvas.onSelect(nil) }
         }
 
         override func keyDown(with event: NSEvent) {
+            if let panel = canvas.labelRequest?.panel {
+                panel.makeKeyAndOrderFront(nil)
+                panel.sendEvent(event)
+                return
+            }
             if event.keyCode == 53 {
                 cancelOperation(nil)
             } else if (event.keyCode == 36 || event.keyCode == 76),
                       event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
                       let mark = tab.selection, mark.tool == .text {
                 endDrag()
-                canvas.onEditText(mark.start, mark)
+                editText(at: mark.start, existing: mark)
             } else if (event.keyCode == 51 || event.keyCode == 117),
                       event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
                       tab.tool == .select, tab.selection != nil {
@@ -207,6 +268,16 @@ struct CanvasView: NSViewRepresentable {
             defer { context.restoreGState() }
             context.clip(to: bounds)
 
+            if let request = canvas.labelRequest {
+                transformToImage(context)
+                if let mark = request.preview {
+                    Markup.draw(mark, in: context, imageHeight: imageHeight)
+                }
+                for mark in request.foreground {
+                    Markup.draw(mark, in: context, imageHeight: imageHeight)
+                }
+                return
+            }
             if tab.tool == .select {
                 if let mark = drag?.preview ?? tab.selection {
                     outline(mark, handles: mark.hasHandles, in: context)
@@ -218,10 +289,14 @@ struct CanvasView: NSViewRepresentable {
                 outline(mark, handles: false, in: context)
                 return
             }
+            transformToImage(context)
+            Markup.draw(mark, in: context, imageHeight: imageHeight)
+        }
+
+        private func transformToImage(_ context: CGContext) {
             context.translateBy(x: bounds.minX, y: bounds.minY)
             context.scaleBy(x: scaleX, y: scaleY)
             context.translateBy(x: -tab.viewport.minX, y: tab.viewport.maxY - imageHeight)
-            Markup.draw(mark, in: context, imageHeight: imageHeight)
         }
 
         // Only the overlay uses view points. It is never part of the exported bitmap.
@@ -232,9 +307,7 @@ struct CanvasView: NSViewRepresentable {
                 path.move(to: first)
                 path.addLine(to: last)
             } else {
-                let box = mark.bounds
-                let frame = CGRect(origin: local(CGPoint(x: box.minX, y: box.maxY)),
-                                   size: CGSize(width: box.width * scaleX, height: box.height * scaleY))
+                let frame = frameForMark(mark)
                 if mark.tool == .step { path.addEllipse(in: frame) } else { path.addRect(frame) }
             }
             context.saveGState()
